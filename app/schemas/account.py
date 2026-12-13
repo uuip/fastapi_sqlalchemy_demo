@@ -32,6 +32,15 @@ class AccountSchema(BaseModel):
         return self.created_at.astimezone(tz).year
 
 
-class Item(BaseModel):
+class AccountUpdate(BaseModel):
     id: int
     energy: int
+
+
+class AccountCreated(BaseModel):
+    id: int
+
+
+class AccountUpdated(BaseModel):
+    id: int
+    operator: str

@@ -5,8 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ApiException
-from app.deps.pagination import CursorPage, CursorPagination, OffsetPage, OffsetPagination
 from app.models import User
+from app.schemas.pagination import CursorPage, CursorPagination, OffsetPage, OffsetPagination
 
 
 async def list_accounts(s: AsyncSession, *, pagination: OffsetPagination) -> OffsetPage[User]:

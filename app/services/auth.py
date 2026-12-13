@@ -8,8 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.exceptions import ApiException
-from app.core.token import Token, create_token, decode_token
+from app.core.token import create_token, decode_token
 from app.models import User
+from app.schemas.auth import Token
 
 
 def credentials_exception(msg: str = "Could not validate credentials") -> ApiException:

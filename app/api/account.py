@@ -4,8 +4,9 @@ from fastapi import APIRouter, Query, status
 
 from app.core.exceptions import ApiException
 from app.core.logging import log_request
-from app.deps import CursorPage, CursorPageDep, SessionDep, UserDep
-from app.schemas import AccountSchema, Item
+from app.deps import CursorPageDep, SessionDep, UserDep
+from app.schemas.account import AccountCreated, AccountSchema, AccountUpdate, AccountUpdated
+from app.schemas.pagination import CursorPage
 from app.schemas.response import Rsp, default_router_responses, error_response, openapi_error_example
 from app.services import account as account_service
 
@@ -49,6 +50,7 @@ async def get_account(id: int, s: SessionDep):
 
 @account_api.post(
     "/update",
+    response_model=Rsp[AccountUpdated],
     responses={
         status.HTTP_401_UNAUTHORIZED: error_response(
             status.HTTP_401_UNAUTHORIZED,
@@ -68,7 +70,7 @@ async def get_account(id: int, s: SessionDep):
     },
     summary="更新单个",
 )
-async def update_account(item: Item, s: SessionDep, user: UserDep):
+async def update_account(item: AccountUpdate, s: SessionDep, user: UserDep):
     account = await account_service.update_account(s, account_id=item.id, fields={"energy": item.energy})
     if account is None:
         raise ApiException("Account not found", status_code=status.HTTP_404_NOT_FOUND)
@@ -76,7 +78,7 @@ async def update_account(item: Item, s: SessionDep, user: UserDep):
     return Rsp({"id": item.id, "operator": user.username})
 
 
-@account_api.post("/add", response_model=Rsp[dict])
+@account_api.post("/add", response_model=Rsp[AccountCreated], summary="Add random account")
 async def add_account(s: SessionDep):
     result = await account_service.create_random_account(s)
     await s.commit()

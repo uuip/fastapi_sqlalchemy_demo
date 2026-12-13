@@ -1,7 +1,8 @@
 from fastapi import APIRouter, status
 
 from app.core.exceptions import ApiException
-from app.deps import OffsetPage, OffsetPageDep, SessionDep
+from app.deps import OffsetPageDep, SessionDep
+from app.schemas.pagination import OffsetPage
 from app.schemas.response import default_router_responses, error_response
 from app.schemas.user import UserCreate, UserOut, UserPatch, UserUpdate
 from app.services import account as account_service

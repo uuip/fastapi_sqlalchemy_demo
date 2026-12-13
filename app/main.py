@@ -8,12 +8,12 @@ from loguru import logger
 from sqladmin import Admin
 
 from app.admin import UserAdmin, authentication_backend
+from app.api import api_router
 from app.config import settings
 from app.core.db import async_db
 from app.core.exception_handlers import install_exception_handlers
 from app.core.logging import setup_logging
 from app.core.middleware import CatchAllExceptionMiddleware
-from app.routing import api_router
 
 
 @contextlib.asynccontextmanager

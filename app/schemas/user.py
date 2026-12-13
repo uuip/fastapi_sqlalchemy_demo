@@ -1,12 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.auth import PASSWORD_MAX_LENGTH
-
-USERNAME_MAX_LENGTH = 64
-
-
-class UserSchema(BaseModel):
-    username: str = Field(min_length=1, max_length=USERNAME_MAX_LENGTH)
+from app.schemas.auth import PASSWORD_MAX_LENGTH, USERNAME_MAX_LENGTH
 
 
 class UserCreate(BaseModel):

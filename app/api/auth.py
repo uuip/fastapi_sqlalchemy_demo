@@ -1,8 +1,7 @@
 from fastapi import APIRouter, status
 
-from app.core.token import Token
 from app.deps import SessionDep
-from app.schemas.auth import LoginRequest
+from app.schemas.auth import LoginRequest, Token
 from app.schemas.response import Rsp, default_router_responses, error_response
 from app.services.auth import login_user
 

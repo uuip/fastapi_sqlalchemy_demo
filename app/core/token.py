@@ -2,16 +2,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
-from pydantic import BaseModel
 
 from app.config import settings
+from app.schemas.auth import Token
 
 ALGORITHM = "HS256"
-
-
-class Token(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
 
 
 def create_token(data: dict[str, Any], expires_delta: timedelta | None = None) -> Token:

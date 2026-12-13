@@ -1,9 +1,8 @@
 from collections.abc import Sequence
 from typing import Annotated, Self
 
-from fastapi import Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import Column, Select
+from sqlalchemy import Column, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -15,6 +14,11 @@ class CursorPagination(BaseModel):
 
     cursor: int | None = Field(default=None, description="游标（上一页最后一条记录的 id），首页不传")
     size: int = Field(default=10, ge=1, description="每页条数")
+
+
+class OffsetPagination(BaseModel):
+    page: int = Field(default=1, ge=1, description="页码")
+    size: int = Field(default=10, ge=1, le=200, description="页面容量")
 
 
 class CursorPage[T](BaseModel):
@@ -60,4 +64,17 @@ class CursorPage[T](BaseModel):
         return cls(size=size, next_cursor=next_cursor, has_more=has_more, data=data)
 
 
-type CursorPageDep = Annotated[CursorPagination, Depends()]
+class OffsetPage[T](BaseModel):
+    code: int = 200
+    page: Annotated[int, Field(ge=1)]
+    size: Annotated[int, Field(ge=1)]
+    total: Annotated[int, Field(ge=0)]
+    data: Sequence[T]
+
+    @classmethod
+    async def create(cls, s: AsyncSession, qs: Select, pagination: OffsetPagination) -> Self:
+        size = pagination.size
+        page = pagination.page
+        total = await s.scalar(select(func.count()).select_from(qs.subquery()))
+        data = await s.scalars(qs.limit(size).offset(page * size - size))
+        return cls(total=total, data=data.all(), page=page, size=size)
