@@ -8,7 +8,7 @@ from app.deps import CursorPageDep, SessionDep, UserDep
 from app.schemas.account import AccountCreated, AccountSchema, AccountUpdate, AccountUpdated
 from app.schemas.pagination import CursorPage
 from app.schemas.response import Rsp, default_router_responses, error_response, openapi_error_example
-from app.services import account as account_service
+from app.services import user as user_service
 
 account_api = APIRouter(
     prefix="/account",
@@ -30,8 +30,14 @@ account_api = APIRouter(
     summary="条件查询（游标分页）",
 )
 @log_request()
-async def query_accounts(energy: Annotated[int, Query(ge=0)], s: SessionDep, pagination: CursorPageDep):
-    return await account_service.query_accounts(s, energy=energy, pagination=pagination)
+async def query_accounts(
+    energy: Annotated[int, Query(ge=0, description="Pass 0 to demonstrate a business error (400).")],
+    s: SessionDep,
+    pagination: CursorPageDep,
+):
+    if energy == 0:
+        raise ApiException("demo error")
+    return await user_service.query_users(s, energy=energy, pagination=pagination)
 
 
 @account_api.get(
@@ -42,7 +48,7 @@ async def query_accounts(energy: Annotated[int, Query(ge=0)], s: SessionDep, pag
     summary="查询单个账户",
 )
 async def get_account(id: int, s: SessionDep):
-    account = await account_service.read_account(s, account_id=id)
+    account = await user_service.get_user(s, user_id=id)
     if account is None:
         raise ApiException("Account not found", status_code=status.HTTP_404_NOT_FOUND)
     return Rsp(account)
@@ -71,7 +77,7 @@ async def get_account(id: int, s: SessionDep):
     summary="更新单个",
 )
 async def update_account(item: AccountUpdate, s: SessionDep, user: UserDep):
-    account = await account_service.update_account(s, account_id=item.id, fields={"energy": item.energy})
+    account = await user_service.update_user(s, user_id=item.id, fields={"energy": item.energy})
     if account is None:
         raise ApiException("Account not found", status_code=status.HTTP_404_NOT_FOUND)
     await s.commit()
@@ -80,6 +86,6 @@ async def update_account(item: AccountUpdate, s: SessionDep, user: UserDep):
 
 @account_api.post("/add", response_model=Rsp[AccountCreated], summary="Add random account")
 async def add_account(s: SessionDep):
-    result = await account_service.create_random_account(s)
+    account = await user_service.create_random_user(s)
     await s.commit()
-    return Rsp(result)
+    return Rsp({"id": account.id})

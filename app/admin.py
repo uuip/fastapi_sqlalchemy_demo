@@ -1,9 +1,10 @@
-from sqladmin import ModelView
+from fastapi import FastAPI
+from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
 from starlette.requests import Request
 
 from app.config import settings
-from app.core.db import async_session_factory
+from app.core import db
 from app.core.exceptions import ApiException
 from app.models import User
 from app.services.auth import authenticate_token, login_user
@@ -17,7 +18,7 @@ class AdminAuth(AuthenticationBackend):
         if not username or not password:
             return False
         try:
-            async with async_session_factory() as s:
+            async with db.session_factory() as s:
                 token = await login_user(s, username=username, password=password)
         except ApiException:
             return False
@@ -33,17 +34,18 @@ class AdminAuth(AuthenticationBackend):
         if not token:
             return False
         try:
-            async with async_session_factory() as s:
+            async with db.session_factory() as s:
                 user = await authenticate_token(s, token)
         except ApiException:
             return False
         return user is not None
 
 
-authentication_backend = AdminAuth(secret_key=settings.secret_key)
-
-
 class UserAdmin(ModelView, model=User):
-    # SQLAdmin reads these as plain class attributes; ClassVar would break introspection.
     column_list = [User.id, User.username]  # noqa: RUF012
     column_searchable_list = [User.username]  # noqa: RUF012
+
+
+def register_admin(app: FastAPI) -> None:
+    admin = Admin(app, db.engine, authentication_backend=AdminAuth(secret_key=settings.secret_key))
+    admin.add_view(UserAdmin)
