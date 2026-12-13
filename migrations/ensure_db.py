@@ -1,113 +1,105 @@
 """Auto-create the target database and schema if they don't exist.
 
-Supports PostgreSQL (including KingBase) and MySQL.
+The demo runs on PostgreSQL. The standalone MySQL branch requires PyMySQL.
 Can be run as a standalone script: python -m migrations.ensure_db
 """
 
 import logging
 import re
 import sys
-from urllib.parse import parse_qs, urlencode, urlparse
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import URL, create_engine, make_url, text
+from sqlalchemy.schema import CreateSchema
 
-logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
+SUPPORTED_BACKENDS = frozenset({"postgresql", "mysql"})
 
 
-def _parse_search_path(url: str) -> str | None:
-    parsed = urlparse(url)
-    qs = parse_qs(parsed.query)
-    options = qs.get("options", [""])[0]
-    m = re.search(r"search_path\s*=\s*(\S+)", options)
-    return m.group(1) if m else None
+def _sync_url(url: str) -> URL:
+    parsed = make_url(url)
+    if parsed.drivername.startswith("postgres"):
+        return parsed.set(drivername="postgresql+psycopg")
+    if parsed.drivername.startswith("mysql"):
+        return parsed.set(drivername="mysql+pymysql")
+    return parsed
 
 
-def _build_maintenance_url(url: str, dialect: str) -> str:
-    parsed = urlparse(url)
-    if dialect == "mysql":
-        return parsed._replace(path="/").geturl()
-    new_qs = {k: v for k, v in parse_qs(parsed.query).items() if k != "options"}
-    return parsed._replace(
-        path="/template1",
-        query=urlencode(new_qs, doseq=True),
-    ).geturl()
-
-
-def _ensure_mysql(maintenance_url: str, db_name: str):
-    eng = create_engine(maintenance_url, isolation_level="AUTOCOMMIT")
-    with eng.connect() as conn:
-        result = conn.execute(
-            text("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = :db"),
-            {"db": db_name},
-        )
-        if not result.first():
-            logger.info("Creating MySQL database: %s", db_name)
-            conn.execute(text(f"CREATE DATABASE `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
-        else:
-            logger.info("MySQL database already exists: %s", db_name)
-    eng.dispose()
-
-
-def _ensure_pg(maintenance_url: str, db_url: str, db_name: str, schema: str | None):
-    eng = create_engine(maintenance_url, isolation_level="AUTOCOMMIT")
-    with eng.connect() as conn:
-        result = conn.execute(
-            text("SELECT 1 FROM pg_database WHERE datname = :db"),
-            {"db": db_name},
-        )
-        if not result.first():
-            logger.info("Creating PostgreSQL database: %s", db_name)
-            conn.execute(text(f'CREATE DATABASE "{db_name}"'))
-        else:
-            logger.info("PostgreSQL database already exists: %s", db_name)
-    eng.dispose()
-
-    if schema:
-        target_eng = create_engine(db_url, isolation_level="AUTOCOMMIT")
-        with target_eng.connect() as conn:
-            result = conn.execute(
-                text("SELECT 1 FROM information_schema.schemata WHERE schema_name = :s"),
-                {"s": schema},
-            )
-            if not result.first():
-                logger.info("Creating PostgreSQL schema: %s", schema)
-                conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-            else:
-                logger.info("PostgreSQL schema already exists: %s", schema)
-        target_eng.dispose()
+def _schema_name(url: URL) -> str | None:
+    options = url.normalized_query.get("options", ())
+    paths = [name for option in options for name in re.findall(r"search_path\s*=\s*(\S*)", option, re.I)]
+    if not paths:
+        return None
+    if len(paths) != 1 or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9$]{0,62}", paths[0]):
+        raise ValueError("search_path must specify one unquoted PostgreSQL schema")
+    return paths[0].lower()
 
 
 def ensure_sync_driver(url: str) -> str:
-    """Ensure the URL uses a synchronous driver instead of an async one."""
-    parsed = urlparse(url)
-    if parsed.scheme.startswith("postgres"):
-        return parsed._replace(scheme="postgresql+psycopg").geturl()
-    if parsed.scheme.startswith("mysql"):
-        return parsed._replace(scheme="mysql+pymysql").geturl()
+    """Convert async PostgreSQL/MySQL URLs to sync drivers and validate PostgreSQL search_path."""
+    parsed = _sync_url(url)
+    backend = parsed.get_backend_name()
+    if backend == "postgresql":
+        _schema_name(parsed)
+    if backend in SUPPORTED_BACKENDS:
+        return parsed.render_as_string(hide_password=False)
     return url
 
 
-def ensure_database_and_schema(db_url: str):
-    db_url = ensure_sync_driver(db_url)
-    parsed = urlparse(db_url)
-    db_name = parsed.path.lstrip("/").split("/")[0]
-    if not db_name:
+def _ensure_database(url: URL) -> None:
+    db_name = url.database
+    backend = url.get_backend_name()
+    if backend == "mysql":
+        maintenance_url = url.set(database="")
+        query = "SELECT 1 FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = :db"
+        suffix = " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+    elif backend == "postgresql":
+        maintenance_url = url.set(database="postgres").difference_update_query(["options"])
+        query = "SELECT 1 FROM pg_database WHERE datname = :db"
+        suffix = ""
+    else:
+        raise ValueError(f"Unsupported database backend for ensure_db: {backend}")
+
+    engine = create_engine(maintenance_url, isolation_level="AUTOCOMMIT")
+    try:
+        with engine.connect() as conn:
+            if conn.scalar(text(query), {"db": db_name}):
+                logger.info("Database already exists: %s", db_name)
+            else:
+                name = conn.dialect.identifier_preparer.quote_identifier(db_name)
+                conn.exec_driver_sql(f"CREATE DATABASE {name}{suffix}")
+                logger.info("Created database: %s", db_name)
+    finally:
+        engine.dispose()
+
+
+def _ensure_schema(url: URL, schema: str) -> None:
+    engine = create_engine(url, isolation_level="AUTOCOMMIT")
+    try:
+        with engine.connect() as conn:
+            conn.execute(CreateSchema(schema, if_not_exists=True))
+            logger.info("PostgreSQL schema ensured: %s", schema)
+    finally:
+        engine.dispose()
+
+
+def ensure_database_and_schema(db_url: str) -> None:
+    url = _sync_url(db_url)
+    backend = url.get_backend_name()
+    if backend not in SUPPORTED_BACKENDS:
+        raise ValueError(f"Unsupported database backend for ensure_db: {backend}")
+    if not url.database:
         return
 
-    is_mysql = "mysql" in parsed.scheme
-    dialect = "mysql" if is_mysql else "pg"
-    maintenance_url = _build_maintenance_url(db_url, dialect)
-
-    if is_mysql:
-        _ensure_mysql(maintenance_url, db_name)
-    else:
-        schema = _parse_search_path(db_url)
-        _ensure_pg(maintenance_url, db_url, db_name, schema)
+    schema = _schema_name(url) if backend == "postgresql" else None
+    _ensure_database(url)
+    if schema:
+        _ensure_schema(url, schema)
 
 
 if __name__ == "__main__":
     from app.config import settings
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     try:
         ensure_database_and_schema(settings.db_url)

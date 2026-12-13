@@ -5,25 +5,19 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+import app.models
 from app.config import settings
 from app.models import Base
 from migrations.ensure_db import ensure_sync_driver
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
-
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
 target_metadata = Base.metadata
-# alembic 使用%插值方法
-db_url = ensure_sync_driver(settings.db_url).replace("%", "%%")
-config.set_main_option("sqlalchemy.url", db_url)
+db_url = ensure_sync_driver(settings.db_url)
+# Escape percent-encoded URL components for ConfigParser interpolation.
+config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 
 
 def load_module(paths: list, prefix=""):
@@ -31,11 +25,8 @@ def load_module(paths: list, prefix=""):
         import_module(name)
 
 
-load_module(["app/models"], "app.models.")
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
+# Import every model so Alembic sees all tables in Base.metadata during autogeneration.
+load_module(app.models.__path__, "app.models.")
 
 
 def include_object(object, name, type_, reflected, compare_to):
