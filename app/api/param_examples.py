@@ -40,8 +40,7 @@ async def path_params(uid: int, uid2: Annotated[int, Path()], uid3: int = Path()
     return uid, uid2, uid3
 
 
-@example_api.get("/query-params")
-@log_request
+@example_api.get("/query-params", dependencies=[Depends(log_request)])
 async def query_params(
     q: str, q2: Annotated[str | None, Query(max_length=50)] = None, q3: str | None = Query(default=None, max_length=50)
 ) -> tuple[str, str | None, str | None]:
@@ -65,8 +64,7 @@ async def query_model(
 #   },
 #   "item2": 5
 # }
-@example_api.post("/json-body")
-@log_request
+@example_api.post("/json-body", dependencies=[Depends(log_request)])
 async def json_body(item: Item, item2: Annotated[int, Body()]) -> tuple[Item, int]:
     return item, item2
 

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.core.exceptions import ApiException
 from app.core.logging import log_request
@@ -26,10 +26,10 @@ account_api = APIRouter(
 @account_api.get(
     "/q",
     response_model=CursorPage[AccountSchema],
+    dependencies=[Depends(log_request)],
     responses={status.HTTP_400_BAD_REQUEST: error_response(status.HTTP_400_BAD_REQUEST, "demo error")},
     summary="条件查询（游标分页）",
 )
-@log_request()
 async def query_accounts(
     energy: Annotated[int, Query(ge=0, description="Pass 0 to demonstrate a business error (400).")],
     s: SessionDep,

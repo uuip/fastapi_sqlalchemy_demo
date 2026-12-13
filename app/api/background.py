@@ -1,17 +1,19 @@
 import asyncio
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Body
-from loguru import logger
 
 from app.schemas.response import default_router_responses
+
+logger = logging.getLogger(__name__)
 
 bg_api = APIRouter(prefix="/bg", tags=["Background Tasks"], responses=default_router_responses())
 
 
 async def simulate_send_email(email: str, message: str):
     await asyncio.sleep(2)
-    logger.info("Email sent to {}: {}", email, message)
+    logger.info("Email sent to %s: %s", email, message)
 
 
 @bg_api.post("/send-email")

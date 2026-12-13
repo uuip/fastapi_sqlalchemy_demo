@@ -1,121 +1,121 @@
-import inspect
 import json
 import logging
-from collections.abc import Callable
-from functools import wraps
+import logging.config
+import os
+from pprint import pformat
 from typing import Any
 
 from fastapi import Request
-from loguru import logger
-from starlette.concurrency import run_in_threadpool
 
-from app.utils import pretty_data
+from app.core.logging_config import LogContentFilter, build_logging_config
+
+logger = logging.getLogger(__name__)
+
+SENSITIVE_FIELDS = frozenset({"password", "token", "access_token", "refresh_token", "secret_key", "authorization"})
+MAX_LOG_BODY_BYTES = 64 * 1024
 
 
-def _patch_loguru_pretty() -> None:
-    """Auto pretty-print non-str first arg of logger.info/debug/... via pretty_data."""
-    LoggerCls = type(logger)
-    if getattr(LoggerCls, "_pretty_data_patched", False):
+def setup_logging(*, level: int | str | None = None) -> bool:
+    """Configure root logging with TZFormatter and LogContentFilter.
+
+    Returns False if an embedding application already installed root handlers.
+    """
+    root = logging.getLogger()
+    if root.handlers:
+        for handler in root.handlers:
+            if not any(isinstance(f, LogContentFilter) for f in handler.filters):
+                handler.addFilter(LogContentFilter())
+        return False
+
+    log_level = level or (os.getenv("LOG_LEVEL") or "").upper() or logging.INFO
+    logging.config.dictConfig(build_logging_config(log_level))
+    return True
+
+
+def unify_uvicorn_logging() -> None:
+    """Optional: route Uvicorn loggers through root while respecting --log-level and --no-access-log."""
+    if "uvicorn" not in logging.Logger.manager.loggerDict:
         return
 
-    def make_wrapper(orig):
-        @wraps(orig)
-        def wrapper(self, __message, *args, **kwargs):
-            if not isinstance(__message, str):
-                __message = pretty_data(__message)
-            if args:
-                args = tuple(pretty_data(a) if isinstance(a, (dict, list)) else a for a in args)
-            exception, depth, record, lazy, colors, raw, capture, _, _ = self._options
-            return orig(
-                self.opt(
-                    exception=exception,
-                    depth=depth + 1,
-                    record=record,
-                    lazy=lazy,
-                    colors=colors,
-                    raw=raw,
-                    capture=capture,
-                ),
-                __message,
-                *args,
-                **kwargs,
-            )
+    # Uvicorn applies --log-level to uvicorn.error before importing the application.
+    error_level = logging.getLogger("uvicorn.error").level
+    if not os.getenv("LOG_LEVEL") and error_level:
+        root = logging.getLogger()
+        root.setLevel(error_level)
+        for handler in root.handlers:
+            handler.setLevel(error_level)
 
-        return wrapper
-
-    for name in ("trace", "debug", "info", "success", "warning", "error", "critical", "exception"):
-        setattr(LoggerCls, name, make_wrapper(getattr(LoggerCls, name)))
-    LoggerCls._pretty_data_patched = True
+    # Uvicorn implements --no-access-log by removing handlers and stopping propagation.
+    access = logging.getLogger("uvicorn.access")
+    access_disabled = not access.handlers and not access.propagate
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        target = logging.getLogger(name)
+        target.handlers.clear()
+        target.setLevel(logging.NOTSET)
+        target.propagate = True
+    if access_disabled:
+        access.propagate = False
 
 
-class InterceptHandler(logging.Handler):
-    def emit(self, record: logging.LogRecord) -> None:
+def redact_data(data: Any) -> Any:
+    """Mask sensitive fields in structured request and validation data before formatting."""
+    if isinstance(data, dict):
+        return {
+            key: "***" if str(key).casefold() in SENSITIVE_FIELDS else redact_data(value) for key, value in data.items()
+        }
+    if isinstance(data, list):
+        return [redact_data(value) for value in data]
+    return data
+
+
+def pretty_data(data: Any) -> str:
+    return data if isinstance(data, str) else pformat(data, indent=2, sort_dicts=False)
+
+
+def _query_params_dict(request: Request) -> dict[str, str | list[str]]:
+    grouped: dict[str, str | list[str]] = {}
+    for key, value in request.query_params.multi_items():
+        existing = grouped.get(key)
+        if existing is None:
+            grouped[key] = value
+        elif isinstance(existing, list):
+            existing.append(value)
+        else:
+            grouped[key] = [existing, value]
+    return grouped
+
+
+async def log_request(request: Request) -> None:
+    """Opt in per route with dependencies=[Depends(log_request)]."""
+    if not logger.isEnabledFor(logging.INFO):
+        return
+
+    method, path = request.method, request.url.path
+    if request.query_params:
+        logger.info("%s %s query: %s", method, path, pretty_data(redact_data(_query_params_dict(request))))
+
+    if method not in {"POST", "PUT", "PATCH"}:
+        return
+
+    raw_length = request.headers.get("content-length")
+    if raw_length == "0":
+        return
+    media_type = request.headers.get("content-type", "").partition(";")[0].lower().strip()
+    if not media_type or media_type == "application/json" or media_type.endswith("+json"):
+        if raw_length is not None and raw_length.isdigit() and int(raw_length) > MAX_LOG_BODY_BYTES:
+            logger.info("%s %s body (%s bytes, omitted)", method, path, raw_length)
+            return
+        raw_body = await request.body()
+        if not raw_body:
+            return
+        if len(raw_body) > MAX_LOG_BODY_BYTES:
+            logger.info("%s %s body (%d bytes, omitted)", method, path, len(raw_body))
+            return
         try:
-            level: str | int = logger.level(record.levelname).name
-        except ValueError:
-            level = record.levelno
-
-        frame, depth = inspect.currentframe(), 0
-        while frame:
-            filename = frame.f_code.co_filename
-            is_logging = filename == logging.__file__
-            is_frozen = "importlib" in filename and "_bootstrap" in filename
-            if depth > 0 and not (is_logging or is_frozen):
-                break
-            frame = frame.f_back
-            depth += 1
-
-        logger.opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())
-
-
-def setup_logging() -> None:
-    _patch_loguru_pretty()
-    logging.basicConfig(handlers=[InterceptHandler()], level=0, force=True)
-
-    # for name in ("uvicorn.error", "uvicorn.access"):
-    #     logging_logger = logging.getLogger(name)
-    #     logging_logger.handlers.clear()
-    #     logging_logger.propagate = True
-
-
-def log_request(endpoint: Callable[..., Any] | None = None) -> Callable[..., Any]:
-    """Log query params (any method) and body (POST/PUT/PATCH). Use as @log_request or @log_request()."""
-
-    def decorator(func):
-        is_coroutine = inspect.iscoroutinefunction(func)
-        signature = inspect.signature(func)
-        request_name = next(
-            (n for n, p in signature.parameters.items() if p.annotation is Request),
-            None,
-        )
-        injected = request_name is None
-        if injected:
-            request_name = "_request"
-            params = list(signature.parameters.values())
-            insert_at = next(
-                (i for i, p in enumerate(params) if p.kind is inspect.Parameter.VAR_KEYWORD),
-                len(params),
-            )
-            request_param = inspect.Parameter(request_name, inspect.Parameter.KEYWORD_ONLY, annotation=Request)
-            signature = signature.replace(parameters=[*params[:insert_at], request_param, *params[insert_at:]])
-
-        @wraps(func)
-        async def wrapper(*args, **kwargs):
-            request: Request = kwargs.pop(request_name) if injected else kwargs[request_name]
-            method, path = request.method, request.url.path
-            if request.query_params:
-                logger.info("{} {} query: {}", method, path, dict(request.query_params))
-            if method in {"POST", "PUT", "PATCH"}:
-                body_bytes = await request.body()
-                try:
-                    logger.info("{} {} body: {}", method, path, json.loads(body_bytes))
-                except json.JSONDecodeError:
-                    logger.info("{} {} body (non-JSON)", method, path)
-            if is_coroutine:
-                return await func(*args, **kwargs)
-            return await run_in_threadpool(func, *args, **kwargs)
-
-        wrapper.__signature__ = signature
-        return wrapper
-
-    return decorator if endpoint is None else decorator(endpoint)
+            body = json.loads(raw_body)
+        except json.JSONDecodeError, UnicodeDecodeError:
+            pass
+        else:
+            logger.info("%s %s body: %s", method, path, pretty_data(redact_data(body)))
+            return
+    logger.info("%s %s body (non-JSON)", method, path)

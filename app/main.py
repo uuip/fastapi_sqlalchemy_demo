@@ -1,10 +1,10 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
-from loguru import logger
 
 from app.admin import register_admin
 from app.api import api_router
@@ -50,6 +50,7 @@ def create_app(
         openapi_url=openapi_url,
     )
     setup_logging()
+    # app.core.logging.unify_uvicorn_logging() can also route Uvicorn logs through the root logger.
     register_middleware(app)
 
     @app.post("/health", description="Health check")
@@ -71,11 +72,6 @@ if __name__ == "__main__":
     import uvicorn
 
     try:
-        uvicorn.run(
-            "app.main:app",
-            host="0.0.0.0",
-            port=8000,
-            reload=False,
-        )
+        uvicorn.run(app, log_config=None, host="0.0.0.0", port=8000)
     except KeyboardInterrupt:
-        logger.info("Server is shutting down")
+        logging.getLogger(__name__).info("Server is shutting down")
