@@ -62,9 +62,10 @@ fastapi-project/
     ├── __init__.py
     ├── main.py
     ├── config.py
+    ├── deps.py
+    ├── admin.py        # 可选
     ├── api/
     ├── core/
-    ├── deps/
     ├── models/
     ├── schemas/
     └── services/
@@ -85,9 +86,10 @@ fastapi-project/
 ├── alembic.ini
 ├── main.py
 ├── config.py
+├── deps.py
+├── admin.py            # 可选
 ├── api/
 ├── core/
-├── deps/
 ├── models/
 ├── schemas/
 ├── services/
