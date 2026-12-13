@@ -1,31 +1,25 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
+description = "FastAPI and async SQLAlchemy examples with PostgreSQL"
 readme = "README.md"
 requires-python = ">=3.14,<4"
 dependencies = [
     "fastapi>=0.168.0",
     "python-multipart >=0.0.34",
-    "itsdangerous>=2.2.0",
     "pyjwt>=2.15.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
-    "loguru>=0.7.3",
-    "rich>=15.0.0",
     "uvicorn>=0.56.0",
-    "uvicorn-worker>=0.4.0",
-    "gunicorn>=25.3.0",
-    "sqladmin>=0.25.0",
     "alembic>=1.20.1",
     "sqlalchemy[asyncio]>=2.1.10",
-    "asyncpg >=0.31.0",
     "psycopg[binary]>=3.3.10",
     "pwdlib[argon2]>=0.4.2",
 ]
 
 [tool.uv]
 package = false
+exclude-dependencies = ["uvloop"]
 
 [tool.pytest.ini_options]
 addopts = "-s"
@@ -35,6 +29,11 @@ pythonpath = "."
 testpaths = ["tests"]
 
 [dependency-groups]
+admin = [
+    "sqladmin>=0.33.0",
+    "wtforms>=3.2.2",
+    "itsdangerous>=2.2.0",
+]
 test = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
@@ -48,7 +47,6 @@ line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "PT"]
 ignore = [
-    "F405",
     "RUF001", # ambiguous unicode in strings (Chinese punctuation is fine)
     "RUF002", # ambiguous unicode in docstrings
     "RUF003", # ambiguous unicode in comments
