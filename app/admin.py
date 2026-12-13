@@ -6,6 +6,7 @@ from starlette.requests import Request
 from app.config import settings
 from app.core import db
 from app.core.exceptions import ApiException
+from app.core.password import hash_password
 from app.models import User
 from app.services.auth import authenticate_token, login_user
 
@@ -44,6 +45,15 @@ class AdminAuth(AuthenticationBackend):
 class UserAdmin(ModelView, model=User):
     column_list = [User.id, User.username]  # noqa: RUF012
     column_searchable_list = [User.username]  # noqa: RUF012
+
+    async def on_model_change(self, data: dict, model: User, is_created: bool, request: Request) -> None:
+        password = data.get("password")
+        if is_created and not password:
+            raise ValueError("Password is required")
+        if not password or password == model.password:
+            data.pop("password", None)
+        else:
+            data["password"] = await hash_password(password)
 
 
 def register_admin(app: FastAPI) -> None:

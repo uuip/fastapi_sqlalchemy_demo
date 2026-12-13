@@ -1,4 +1,3 @@
-from datetime import timedelta
 from typing import Any
 
 from fastapi import status
@@ -6,8 +5,8 @@ from jwt import PyJWTError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.core.exceptions import ApiException
+from app.core.password import verify_password
 from app.core.token import create_token, decode_token
 from app.models import User
 from app.schemas.auth import Token
@@ -26,11 +25,10 @@ async def login_user(s: AsyncSession, *, username: str, password: str) -> Token:
     user = await s.scalar(select(User).where(User.username == username))
     if not user:
         raise auth_exception
-    if not user.check_password(password):
+    if not await verify_password(password, user.password):
         raise auth_exception
 
-    token_expires = timedelta(days=settings.jwt_expire_days)
-    return create_token(data={"id": user.id}, expires_delta=token_expires)
+    return create_token(data={"id": user.id})
 
 
 async def authenticate_token(s: AsyncSession, token: str) -> User:
@@ -38,12 +36,12 @@ async def authenticate_token(s: AsyncSession, token: str) -> User:
     try:
         payload: dict[str, Any] = decode_token(token)
         user_id = payload.get("id")
-        if user_id is None:
+        if not isinstance(user_id, int) or isinstance(user_id, bool):
             raise auth_exception
     except PyJWTError:
         raise auth_exception from None
 
-    user = await s.scalar(select(User).where(User.id == user_id))
+    user = await s.get(User, user_id)
     if user is None:
         raise auth_exception
     return user

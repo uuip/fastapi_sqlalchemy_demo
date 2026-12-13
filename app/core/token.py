@@ -11,7 +11,7 @@ ALGORITHM = "HS256"
 
 def create_token(data: dict[str, Any], expires_delta: timedelta | None = None) -> Token:
     to_encode = data.copy()
-    if expires_delta:
+    if expires_delta is not None:
         expire = datetime.now(UTC) + expires_delta
     else:
         expire = datetime.now(UTC) + timedelta(days=settings.jwt_expire_days)

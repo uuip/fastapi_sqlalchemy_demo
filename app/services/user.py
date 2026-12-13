@@ -1,3 +1,4 @@
+import secrets
 from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
@@ -5,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.password import hash_password
 from app.models import User
 from app.schemas.account import AccountSchema
 from app.schemas.pagination import CursorPage, CursorPagination, OffsetPage, OffsetPagination
@@ -37,7 +39,7 @@ async def create_user(
     password: str,
     energy: int,
 ) -> User:
-    user = User(username=username, password=password, energy=energy)
+    user = User(username=username, password=await hash_password(password), energy=energy)
     s.add(user)
     await s.flush()
     return user
@@ -53,6 +55,8 @@ async def update_user(
     if user is None:
         return None
     for name, value in fields.items():
+        if name == "password":
+            value = await hash_password(value)
         setattr(user, name, value)
     await s.flush()
     return user
@@ -71,6 +75,6 @@ async def create_random_user(s: AsyncSession) -> User:
     return await create_user(
         s,
         username=f"demo-{uuid4().hex}",
-        password="password",
+        password=secrets.token_urlsafe(24),
         energy=333,
     )
