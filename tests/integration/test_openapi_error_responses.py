@@ -3,8 +3,8 @@ async def test_openapi_schema_includes_uniform_error_response_components(client)
 
     assert response.status_code == 200
     schemas = response.json()["components"]["schemas"]
-    assert "ErrorResponse_NoneType_" in schemas
-    assert "ErrorResponse_list_ValidationErrorItem__" in schemas
+    assert "ErrorResponse" in schemas
+    assert "ValidationErrorResponse" in schemas
     assert "ValidationErrorItem" in schemas
 
 
@@ -15,11 +15,13 @@ async def test_openapi_documents_restful_user_error_responses(client):
     get_user_responses = schema["paths"]["/users/{user_id}"]["get"]["responses"]
 
     assert get_user_responses["404"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "/ErrorResponse_NoneType_"
+        "/ErrorResponse"
     )
     assert get_user_responses["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "/ErrorResponse_list_ValidationErrorItem__"
+        "/ValidationErrorResponse"
     )
+    assert "404" not in schema["paths"]["/users"]["get"]["responses"]
+    assert "404" not in schema["paths"]["/users"]["post"]["responses"]
 
 
 async def test_openapi_documents_auth_and_validation_error_responses(client):
@@ -29,12 +31,12 @@ async def test_openapi_documents_auth_and_validation_error_responses(client):
     login_responses = schema["paths"]["/token"]["post"]["responses"]
     update_responses = schema["paths"]["/account/update"]["post"]["responses"]
 
-    assert login_responses["401"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse_NoneType_")
+    assert login_responses["401"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
     assert login_responses["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "/ErrorResponse_list_ValidationErrorItem__"
+        "/ValidationErrorResponse"
     )
-    assert update_responses["401"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse_NoneType_")
-    assert update_responses["404"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse_NoneType_")
+    assert update_responses["401"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
+    assert update_responses["404"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
 
 
 async def test_openapi_documents_account_query_error_responses(client):
@@ -43,18 +45,18 @@ async def test_openapi_documents_account_query_error_responses(client):
     schema = response.json()
     query_responses = schema["paths"]["/account/q"]["get"]["responses"]
 
-    assert query_responses["400"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse_NoneType_")
+    assert query_responses["400"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
     assert query_responses["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "/ErrorResponse_list_ValidationErrorItem__"
+        "/ValidationErrorResponse"
     )
-    assert query_responses["500"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse_NoneType_")
+    assert query_responses["500"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
 
 
 async def test_openapi_validation_error_response_documents_data_items(client):
     response = await client.get("/openapi.json")
 
     schemas = response.json()["components"]["schemas"]
-    validation_response = schemas["ErrorResponse_list_ValidationErrorItem__"]
+    validation_response = schemas["ValidationErrorResponse"]
     data_schema = validation_response["properties"]["data"]["anyOf"][0]
 
     assert data_schema["type"] == "array"
@@ -113,7 +115,7 @@ async def test_openapi_error_responses_include_runtime_shape_examples(client):
         "msg": "File not found",
     }
 
-    error_response = schema["components"]["schemas"]["ErrorResponse_NoneType_"]
+    error_response = schema["components"]["schemas"]["ErrorResponse"]
     assert error_response["properties"]["data"]["type"] == "null"
 
 
@@ -123,18 +125,13 @@ async def test_openapi_validation_errors_all_use_runtime_error_response_shape(cl
     schema = response.json()
     wrong_validation_refs = []
     for path, methods in schema["paths"].items():
-        # /stream/* paths intentionally skip the unified responses= override:
-        # streaming media types (text/event-stream, text/csv, application/jsonl)
-        # cannot share a 422 entry with application/json without polluting it.
-        if path.startswith("/stream/"):
-            continue
         for method, operation in methods.items():
             response_422 = operation.get("responses", {}).get("422")
             if not response_422:
                 continue
             response_schema = response_422["content"]["application/json"]["schema"]
             ref = response_schema.get("$ref", "")
-            if not ref.endswith("/ErrorResponse_list_ValidationErrorItem__"):
+            if not ref.endswith("/ValidationErrorResponse"):
                 wrong_validation_refs.append((method.upper(), path, ref))
 
     assert wrong_validation_refs == []
@@ -159,3 +156,30 @@ async def test_openapi_error_examples_have_code_equal_to_status(client):
                         mismatches.append((method.upper(), path, status_code, name, example["value"]))
 
     assert mismatches == []
+
+
+async def test_streams_document_json_errors_without_changing_success_media_types(client):
+    paths = (await client.get("/openapi.json")).json()["paths"]
+    for path, media_type in (
+        ("/stream/json-lines", "application/jsonl"),
+        ("/stream/csv", "text/csv"),
+        ("/stream/sse", "text/event-stream"),
+    ):
+        responses = paths[path]["get"]["responses"]
+        assert set(responses["200"]["content"]) == {media_type}
+        assert set(responses["500"]["content"]) == {"application/json"}
+        error = responses["500"]["content"]["application/json"]
+        assert error["schema"]["$ref"].endswith("/ErrorResponse")
+        assert error["example"] == {"code": 500, "msg": "Internal server error"}
+
+
+async def test_sse_validation_errors_are_json_and_success_is_streamed(client):
+    schema = (await client.get("/openapi.json")).json()
+    responses = schema["paths"]["/stream/sse"]["get"]["responses"]
+    assert set(responses["200"]["content"]) == {"text/event-stream"}
+    assert "content" not in responses["204"]
+    assert set(responses["422"]["content"]) == {"application/json"}
+    response = await client.get("/stream/sse", headers={"Last-Event-ID": "invalid"})
+    assert response.status_code == 422
+    assert response.json()["code"] == 422
+    assert response.json()["data"][0]["loc"][:2] == ["header", "last-event-id"]

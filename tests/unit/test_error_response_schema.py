@@ -1,13 +1,15 @@
 from http import HTTPStatus
 
 import pytest
+from pydantic import ValidationError
 
 from app.schemas.response import (
+    BEARER_RESPONSES,
+    DEFAULT_RESPONSES,
     ErrorResponse,
     ValidationErrorItem,
-    default_router_responses,
+    ValidationErrorResponse,
     error_response,
-    openapi_error_example,
 )
 
 
@@ -47,15 +49,15 @@ def test_error_response_schema_can_specialize_data_field():
     [400, 401, 404, 422, 500],
 )
 def test_error_response_description_comes_from_http_status(status_code):
-    assert error_response(status_code, "x")["description"] == HTTPStatus(status_code).phrase
+    assert error_response(status_code, "x")[status_code]["description"] == HTTPStatus(status_code).phrase
 
 
 def test_error_response_default_msg_falls_back_to_http_status_phrase():
-    assert error_response(404)["content"]["application/json"]["example"]["msg"] == HTTPStatus.NOT_FOUND.phrase
+    assert error_response(404)[404]["content"]["application/json"]["example"]["msg"] == HTTPStatus.NOT_FOUND.phrase
 
 
 def test_error_response_example_preserves_custom_msg():
-    resp = error_response(404, "Account not found")
+    resp = error_response(404, "Account not found")[404]
     example = resp["content"]["application/json"]["example"]
     assert example == {"code": 404, "msg": "Account not found", "data": None}
 
@@ -71,27 +73,12 @@ def test_error_response_example_preserves_custom_msg():
     ],
 )
 def test_error_response_example_code_equals_status_code(status_code, msg):
-    example = error_response(status_code, msg)["content"]["application/json"]["example"]
+    example = error_response(status_code, msg)[status_code]["content"]["application/json"]["example"]
     assert example["code"] == status_code
 
 
 def test_error_response_examples_path_documents_multiple_runtime_messages():
-    resp = error_response(
-        401,
-        "Could not validate credentials",
-        examples={
-            "missing_credentials": {
-                "summary": "Missing credentials",
-                "value": openapi_error_example(401, "Not authenticated"),
-            },
-            "invalid_credentials": {
-                "summary": "Invalid credentials",
-                "value": openapi_error_example(401, "Could not validate credentials"),
-            },
-        },
-    )
-
-    examples = resp["content"]["application/json"]["examples"]
+    examples = BEARER_RESPONSES[401]["content"]["application/json"]["examples"]
     assert examples["missing_credentials"]["value"] == {
         "code": 401,
         "msg": "Not authenticated",
@@ -105,15 +92,27 @@ def test_error_response_examples_path_documents_multiple_runtime_messages():
 
 
 def test_default_router_responses_msg_matches_runtime_handlers():
-    defaults = default_router_responses()
-
-    assert defaults[422]["content"]["application/json"]["example"]["msg"] == "Request validation error"
-    assert defaults[500]["content"]["application/json"]["example"]["msg"] == "Internal server error"
+    assert DEFAULT_RESPONSES[422]["content"]["application/json"]["example"]["msg"] == "Request validation error"
+    assert DEFAULT_RESPONSES[500]["content"]["application/json"]["example"]["msg"] == "Internal server error"
 
 
 def test_default_router_responses_validation_data_items_schema():
-    defaults = default_router_responses()
-
-    assert defaults[422]["model"] is ErrorResponse[list[ValidationErrorItem]]
-    data = defaults[422]["content"]["application/json"]["example"]["data"]
+    assert DEFAULT_RESPONSES[422]["model"] is ValidationErrorResponse
+    data = DEFAULT_RESPONSES[422]["content"]["application/json"]["example"]["data"]
     assert data[0]["loc"] == ["query", "field"]
+
+
+def test_error_response_validates_example_against_model():
+    with pytest.raises(ValidationError):
+        error_response(400, "Bad input", data={"unexpected": True})
+
+    with pytest.raises(ValidationError):
+        error_response(422, "Invalid", model=ValidationErrorResponse, data=[{"bad": "item"}])
+
+
+def test_error_response_rejects_mixing_examples_with_msg_or_data():
+    with pytest.raises(ValueError, match="examples"):
+        error_response(401, "Conflict", examples={"a": ("A", "msg")})
+
+    with pytest.raises(ValueError, match="examples"):
+        error_response(401, data={"k": "v"}, examples={"a": ("A", "msg")})

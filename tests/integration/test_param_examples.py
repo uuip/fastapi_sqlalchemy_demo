@@ -34,3 +34,17 @@ async def test_example_upload_returns_422_when_file_and_template_counts_differ(c
 
     assert rsp.status_code == 422
     assert rsp.json()["msg"] == "files (2) and template_ids (1) length mismatch"
+
+
+async def test_raw_form_preserves_multiple_values(client):
+    response = await client.post("/example/raw-form", data={"template_ids": ["101", "102"], "name": "demo"})
+    assert response.status_code == 200
+    assert response.json() == {"template_ids": ["101", "102"], "name": ["demo"]}
+
+
+async def test_raw_body_rejects_non_utf8_input(client):
+    response = await client.post(
+        "/example/raw-body", content=b"\xff", headers={"Content-Type": "application/octet-stream"}
+    )
+    assert response.status_code == 422
+    assert response.json()["data"][0]["loc"] == ["body"]

@@ -1,6 +1,5 @@
 import pytest
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
@@ -8,7 +7,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.exception_handlers import install_exception_handlers
 from app.core.exceptions import ApiException
-from app.core.middleware import CatchAllExceptionMiddleware
 
 
 class Item(BaseModel):
@@ -19,13 +17,6 @@ class Item(BaseModel):
 def _make_app() -> FastAPI:
     app = FastAPI()
     install_exception_handlers(app)
-    app.add_middleware(CatchAllExceptionMiddleware)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
 
     @app.get("/api-error")
     async def api_error():
@@ -56,9 +47,7 @@ async def test_api_exception_handler():
         response = await client.get("/api-error")
 
     assert response.status_code == 404
-    body = response.json()
-    assert body["code"] == 404
-    assert body["msg"] == "resource not found"
+    assert response.json() == {"code": 404, "msg": "resource not found", "data": None}
 
 
 async def test_api_exception_default_status_code():
@@ -81,8 +70,20 @@ async def test_request_validation_error():
     body = response.json()
     assert body["code"] == 422
     assert body["msg"] == "Request validation error"
-    assert body["data"] is not None
-    assert len(body["data"]) > 0
+    assert len(body["data"]) == 1
+    assert body["data"][0]["type"] == "missing"
+    assert body["data"][0]["loc"] == ["body", "quantity"]
+    assert body["data"][0]["input"] == {"name": "test"}
+
+
+async def test_request_validation_error_is_logged_as_warning(caplog):
+    async with AsyncClient(transport=ASGITransport(app=_make_app()), base_url="http://test") as client:
+        response = await client.post("/validation-error", json={"name": "test"})
+
+    assert response.status_code == 422
+    records = [record for record in caplog.records if record.getMessage().startswith("Request validation error:")]
+    assert len(records) == 1
+    assert records[0].levelname == "WARNING"
 
 
 async def test_http_exception_handler_returns_error_response():
@@ -99,16 +100,24 @@ async def test_http_exception_handler_returns_error_response():
     assert response.json() == {"code": 404, "msg": "resource not found", "data": None}
 
 
-async def test_http_exception_handler_preserves_headers():
+@pytest.mark.parametrize(
+    "exc",
+    [
+        pytest.param(
+            HTTPException(401, "Could not validate credentials", headers={"WWW-Authenticate": "Bearer"}), id="http"
+        ),
+        pytest.param(
+            ApiException("Could not validate credentials", status_code=401, headers={"WWW-Authenticate": "Bearer"}),
+            id="business",
+        ),
+    ],
+)
+async def test_http_exception_handler_preserves_headers(exc):
     app = _make_app()
 
     @app.get("/http-error-with-headers")
     async def http_error_with_headers():
-        raise HTTPException(
-            status_code=401,
-            detail="Could not validate credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise exc
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/http-error-with-headers")
@@ -138,35 +147,25 @@ async def test_sqlalchemy_error():
         response = await client.get("/db-error")
 
     assert response.status_code == 500
-    body = response.json()
-    assert body["code"] == 500
-    assert body["msg"] == "Database operation failed"
+    assert response.json() == {"code": 500, "msg": "Database operation failed", "data": None}
 
 
-async def test_unhandled_exception_catch_all():
-    app = _make_app()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+async def test_unhandled_exception_response(caplog):
+    transport = ASGITransport(app=_make_app(), raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/unhandled-error")
 
     assert response.status_code == 500
     body = response.json()
     assert body["code"] == 500
     assert body["msg"] == "Internal server error"
-
-
-async def test_catch_all_middleware_preserves_cors_headers():
-    app = _make_app()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get("/unhandled-error", headers={"Origin": "http://example.com"})
-
-    assert response.status_code == 500
-    assert "access-control-allow-origin" in response.headers
+    records = [record for record in caplog.records if record.getMessage() == "Unhandled error: GET /unhandled-error"]
+    assert len(records) == 1
+    assert records[0].exc_info is not None
 
 
 async def test_streaming_error_after_first_chunk_propagates():
-    """After response headers are sent, the catch-all must re-raise rather
-    than swallow — otherwise the ASGI response is never properly closed
-    and downstream clients see protocol errors."""
+    """A failed stream must propagate once the response has started."""
     app = _make_app()
 
     async def stream_then_crash():
@@ -180,3 +179,51 @@ async def test_streaming_error_after_first_chunk_propagates():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         with pytest.raises(RuntimeError, match="mid-stream crash"):
             await client.get("/stream-crash")
+
+
+async def test_validation_errors_do_not_expose_passwords_in_logs_or_responses(caplog):
+    from app.schemas.auth import LoginRequest
+
+    app = FastAPI()
+    install_exception_handlers(app)
+
+    @app.post("/login-validation")
+    async def login_validation(body: LoginRequest):
+        return {"username": body.username}
+
+    password = "VALIDATION_SECRET_" + "x" * 128
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/login-validation", json={"username": "alice", "password": password})
+
+    assert response.status_code == 422
+    assert password not in response.text
+    assert password not in caplog.text
+    issue = next(item for item in response.json()["data"] if item["loc"] == ["body", "password"])
+    assert issue["type"] == "string_too_long"
+    assert issue["input"] == "***"
+
+
+@pytest.mark.parametrize("status_code", [204, 304])
+async def test_http_exception_without_body_preserves_headers(status_code):
+    app = _make_app()
+
+    @app.get("/empty")
+    async def empty():
+        raise HTTPException(status_code, headers={"ETag": '"test"'})
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/empty")
+
+    assert response.status_code == status_code
+    assert response.headers["etag"] == '"test"'
+    assert response.content == b""
+
+
+async def test_invalid_binary_input_returns_validation_error():
+    async with AsyncClient(transport=ASGITransport(app=_make_app()), base_url="http://test") as client:
+        response = await client.post(
+            "/validation-error", content=b"\xff", headers={"Content-Type": "application/octet-stream"}
+        )
+
+    assert response.status_code == 422
+    assert response.json()["data"][0]["loc"] == ["body"]

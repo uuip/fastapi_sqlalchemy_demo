@@ -28,7 +28,7 @@ async def test_get_account_returns_serialized_account(client, db_session):
     assert body["data"]["username"] == "detail-user"
     assert body["data"]["energy"] == 123
     assert "password" not in body["data"]
-    assert body["data"]["someattr"] >= 2024
+    assert body["data"]["created_year"] >= 2024
 
 
 async def test_get_account_returns_404_for_missing_account(client):
@@ -118,8 +118,8 @@ async def test_update_account_changes_energy_when_authenticated(client, db_sessi
     assert rsp.status_code == 200
     body = rsp.json()
     assert body["data"] == {"id": target.id, "operator": "operator"}
-    updated_target = await db_session.scalar(select(User).where(User.id == target.id))
-    assert updated_target.energy == 80
+    assert target.energy == 80
+    assert await db_session.scalar(select(User.energy).where(User.id == target.id)) == 80
 
 
 async def test_update_account_returns_404_when_authenticated_account_is_missing(client, db_session):
