@@ -49,7 +49,7 @@ ignore = [
     "RUF001", # ambiguous unicode in strings (Chinese punctuation is fine)
     "RUF002", # ambiguous unicode in docstrings
     "RUF003", # ambiguous unicode in comments
-    "PT022",  # prefer uniform yield-style fixtures even without teardown
+    "PT022", # prefer uniform yield-style fixtures even without teardown
 ]
 
 [tool.black]
