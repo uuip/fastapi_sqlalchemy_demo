@@ -16,7 +16,10 @@ async def simulate_send_email(email: str, message: str):
     logger.info("Email sent to %s: %s", email, message)
 
 
+Email = Annotated[str, Body(embed=True, min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")]
+
+
 @bg_api.post("/send-email")
-async def send_email_bg(email: Annotated[str, Body(embed=True)], background_tasks: BackgroundTasks):
+async def send_email_bg(email: Email, background_tasks: BackgroundTasks):
     background_tasks.add_task(simulate_send_email, email, "Welcome!")
     return {"message": "Email task scheduled"}

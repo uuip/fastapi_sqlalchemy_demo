@@ -6,7 +6,9 @@ from sqlalchemy import URL, make_url
 
 from app.core.timezone import SHANGHAI_TZ
 
-_env_file = Path(__file__).parent.parent / ".env"
+BASE_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = BASE_DIR / "static"
+_env_file = BASE_DIR / ".env"
 
 
 class Settings(BaseSettings):

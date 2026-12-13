@@ -8,7 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api import api_router
-from app.config import settings
+from app.config import STATIC_DIR, settings
 from app.core.db import engine
 from app.core.exception_handlers import install_exception_handlers
 from app.core.logging import setup_logging
@@ -45,7 +45,7 @@ def create_app(
         return {"ok": True}
 
     app.include_router(api_router)
-    app.mount("/static", StaticFiles(directory="static"), name="static")
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     if include_admin and find_spec("sqladmin") and find_spec("app.admin"):
         from app.admin import register_admin
 
