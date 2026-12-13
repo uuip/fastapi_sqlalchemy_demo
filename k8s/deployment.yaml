@@ -18,8 +18,15 @@ spec:
       containers:
         - name: backend
           image: fastapi_demo:latest # 请替换为实际镜像地址，生产环境建议使用固定 tag
+          args:
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - "8000"
+            - "--workers"
+            - "1"
           ports:
-            - containerPort: 8000 # 容器监听端口，与 gunicorn --bind 0.0.0.0:8000 一致
+            - containerPort: 8000 # Matches uvicorn --port 8000.
           env:
             - name: DB_URL
               valueFrom:
