@@ -6,12 +6,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import User
+from app.schemas.account import AccountSchema
 from app.schemas.pagination import CursorPage, CursorPagination, OffsetPage, OffsetPagination
+from app.schemas.user import UserOut
 
 
-async def list_users(s: AsyncSession, *, pagination: OffsetPagination) -> OffsetPage[User]:
-    qs = select(User).order_by(User.id)
-    return await OffsetPage.create(s, qs, pagination)
+async def list_users(s: AsyncSession, *, pagination: OffsetPagination) -> OffsetPage[UserOut]:
+    query = select(User.id, User.username, User.energy).order_by(User.id)
+    return await OffsetPage[UserOut].create(s, query, pagination)
 
 
 async def query_users(
@@ -19,9 +21,9 @@ async def query_users(
     *,
     energy: int,
     pagination: CursorPagination,
-) -> CursorPage[User]:
-    qs = select(User).where(User.energy >= energy).order_by(User.id)
-    return await CursorPage.create(s, qs, pagination, cursor_column=User.id)
+) -> CursorPage[AccountSchema]:
+    query = select(User.id, User.username, User.energy, User.created_at, User.updated_at).where(User.energy >= energy)
+    return await CursorPage[AccountSchema].create(s, query, pagination, cursor_column=User.id)
 
 
 async def get_user(s: AsyncSession, *, user_id: int) -> User | None:
