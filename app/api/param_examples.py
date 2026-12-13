@@ -6,9 +6,9 @@ from pydantic import BaseModel, Field
 
 from app.core.exceptions import ApiException
 from app.core.logging import log_request
-from app.schemas.response import default_router_responses
+from app.schemas.response import DEFAULT_RESPONSES
 
-example_api = APIRouter(prefix="/example", tags=["Parameter Examples"], responses=default_router_responses())
+example_api = APIRouter(prefix="/example", tags=["Parameter Examples"], responses=DEFAULT_RESPONSES)
 
 
 class Item(BaseModel):

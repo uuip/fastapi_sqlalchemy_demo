@@ -12,7 +12,6 @@ from app.config import settings
 from app.core.db import engine
 from app.core.exception_handlers import install_exception_handlers
 from app.core.logging import setup_logging
-from app.core.middleware import CatchAllExceptionMiddleware
 
 
 @asynccontextmanager
@@ -21,20 +20,6 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await engine.dispose()
-
-
-def register_middleware(app: FastAPI) -> None:
-    install_exception_handlers(app)
-    app.add_middleware(GZipMiddleware, minimum_size=1000)
-    # Register before CORSMiddleware so CORS wraps it and 500 responses keep CORS headers.
-    app.add_middleware(CatchAllExceptionMiddleware)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
 
 
 def create_app(
@@ -51,7 +36,8 @@ def create_app(
     )
     setup_logging()
     # app.core.logging.unify_uvicorn_logging() can also route Uvicorn logs through the root logger.
-    register_middleware(app)
+    install_exception_handlers(app)
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
 
     @app.post("/health", description="Health check")
     @app.get("/health", description="Health check")
@@ -65,7 +51,9 @@ def create_app(
     return app
 
 
-app = create_app()
+api = create_app()
+# Wrap ServerErrorMiddleware too, so even unexpected errors carry CORS headers.
+app = CORSMiddleware(api, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 if __name__ == "__main__":

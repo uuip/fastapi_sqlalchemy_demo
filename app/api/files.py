@@ -4,12 +4,12 @@ from fastapi import APIRouter, status
 from fastapi.responses import FileResponse
 
 from app.core.exceptions import ApiException
-from app.schemas.response import default_router_responses, error_response
+from app.schemas.response import DEFAULT_RESPONSES, error_response
 
 # Relative to the process working directory; matches main.py's StaticFiles(directory="static").
 STATIC_DIR = Path("static")
 
-file_api = APIRouter(prefix="/files", tags=["File Download"], responses=default_router_responses())
+file_api = APIRouter(prefix="/files", tags=["File Download"], responses=DEFAULT_RESPONSES)
 
 
 def _resolve_download_path(filename: str) -> Path:
@@ -27,7 +27,17 @@ def _resolve_download_path(filename: str) -> Path:
 
 @file_api.get(
     "/download/{filename}",
-    responses={status.HTTP_404_NOT_FOUND: error_response(status.HTTP_404_NOT_FOUND, "File not found")},
+    response_class=FileResponse,
+    responses={
+        200: {
+            "description": "File attachment (sample.txt is plain text)",
+            "content": {
+                "text/plain": {},
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+            },
+        },
+        **error_response(404, "File not found"),
+    },
 )
 async def download_file(filename: str):
     file_path = _resolve_download_path(filename)

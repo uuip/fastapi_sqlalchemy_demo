@@ -3,20 +3,14 @@ from fastapi import APIRouter, status
 from app.core.exceptions import ApiException
 from app.deps import OffsetPageDep, SessionDep
 from app.schemas.pagination import OffsetPage
-from app.schemas.response import default_router_responses, error_response
+from app.schemas.response import DB_RESPONSES, error_response
 from app.schemas.user import UserCreate, UserOut, UserPatch, UserUpdate
 from app.services import user as user_service
 
 users_api = APIRouter(
     prefix="/users",
     tags=["Users CRUD"],
-    responses=default_router_responses()
-    | {
-        status.HTTP_404_NOT_FOUND: error_response(status.HTTP_404_NOT_FOUND, "User not found"),
-        status.HTTP_500_INTERNAL_SERVER_ERROR: error_response(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, "Database operation failed"
-        ),
-    },
+    responses=DB_RESPONSES | error_response(404, "User not found"),
 )
 
 

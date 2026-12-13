@@ -1,20 +1,14 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter
 
 from app.deps import SessionDep
 from app.schemas.auth import LoginRequest, Token
-from app.schemas.response import Rsp, default_router_responses, error_response
+from app.schemas.response import DB_RESPONSES, Rsp, error_response
 from app.services.auth import login_user
 
 token_api = APIRouter(
     prefix="/token",
     tags=["Token Management"],
-    responses=default_router_responses()
-    | {
-        status.HTTP_401_UNAUTHORIZED: error_response(status.HTTP_401_UNAUTHORIZED, "Incorrect username or password"),
-        status.HTTP_500_INTERNAL_SERVER_ERROR: error_response(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, "Database operation failed"
-        ),
-    },
+    responses=DB_RESPONSES | error_response(401, "Incorrect username or password"),
 )
 
 

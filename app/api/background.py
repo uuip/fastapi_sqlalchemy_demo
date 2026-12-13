@@ -4,11 +4,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Body
 
-from app.schemas.response import default_router_responses
+from app.schemas.response import DEFAULT_RESPONSES
 
 logger = logging.getLogger(__name__)
 
-bg_api = APIRouter(prefix="/bg", tags=["Background Tasks"], responses=default_router_responses())
+bg_api = APIRouter(prefix="/bg", tags=["Background Tasks"], responses=DEFAULT_RESPONSES)
 
 
 async def simulate_send_email(email: str, message: str):

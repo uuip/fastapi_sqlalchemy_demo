@@ -9,7 +9,9 @@ from fastapi.responses import StreamingResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 
-stream_api = APIRouter(prefix="/stream", tags=["Streaming"])
+from app.schemas.response import DEFAULT_RESPONSES
+
+stream_api = APIRouter(prefix="/stream", tags=["Streaming"], responses=DEFAULT_RESPONSES)
 
 
 # --- Stream JSON Lines ---
@@ -57,12 +59,17 @@ async def stream_csv():
 # --- Server-Sent Events (SSE) ---
 
 
+class SSEWithJSONErrors(EventSourceResponse):
+    # FastAPI sets text/event-stream for SSE but inherits media_type for additional responses.
+    media_type = None
+
+
 class Progress(BaseModel):
     percent: int
     message: str
 
 
-@stream_api.get("/sse", response_class=EventSourceResponse)
+@stream_api.get("/sse", response_class=SSEWithJSONErrors)
 async def sse_progress(
     last_event_id: Annotated[int | None, Header()] = None,
 ) -> AsyncIterable[ServerSentEvent]:
