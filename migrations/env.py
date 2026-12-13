@@ -6,8 +6,9 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 import app.models
-from app.config import settings
+from app.config import database_connect_args, settings
 from app.models import Base
+from app.models.base import ShanghaiTimestamp
 from migrations.ensure_db import ensure_sync_driver
 
 config = context.config
@@ -27,13 +28,6 @@ def load_module(paths: list, prefix=""):
 
 # Import every model so Alembic sees all tables in Base.metadata during autogeneration.
 load_module(app.models.__path__, "app.models.")
-
-
-def include_object(object, name, type_, reflected, compare_to):
-    # if type_ == "table":
-    #     if reflected and compare_to is None:
-    #         return False
-    return type_ != "foreign_key_constraint"
 
 
 def run_migrations_offline() -> None:
@@ -60,6 +54,14 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def render_item(type_, obj, autogen_context):
+    if type_ == "type" and isinstance(obj, ShanghaiTimestamp):
+        # Keep revisions independent of application-side timezone conversion.
+        autogen_context.imports.add("from sqlalchemy.dialects import postgresql")
+        return f"postgresql.{obj.impl!r}"
+    return False
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode.
 
@@ -71,10 +73,11 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=database_connect_args(db_url),
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata, include_object=include_object)
+        context.configure(connection=connection, target_metadata=target_metadata, render_item=render_item)
 
         with context.begin_transaction():
             context.run_migrations()

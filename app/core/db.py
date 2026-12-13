@@ -2,10 +2,11 @@ from collections.abc import AsyncIterator
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.config import settings
+from app.config import database_connect_args, settings
 
 engine = create_async_engine(
     settings.db_url,
+    connect_args=database_connect_args(settings.db_url),
     pool_size=10,
     max_overflow=5,
     pool_timeout=5,
