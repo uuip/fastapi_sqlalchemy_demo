@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import MISSING, BaseModel, ConfigDict, Field
 
 from app.schemas.auth import PASSWORD_MAX_LENGTH, USERNAME_MAX_LENGTH
 
@@ -16,17 +16,11 @@ class UserUpdate(BaseModel):
 
 
 class UserPatch(BaseModel):
-    username: str | None = Field(default=None, min_length=1, max_length=USERNAME_MAX_LENGTH)
-    password: str | None = Field(default=None, min_length=1, max_length=PASSWORD_MAX_LENGTH)
-    energy: int | None = None
-
-    @field_validator("username", "password", "energy")
-    @classmethod
-    def _reject_explicit_null(cls, v):
-        # Fires only on explicit null; defaults skip validation in Pydantic v2.
-        if v is None:
-            raise ValueError("must not be null")
-        return v
+    # Pydantic omits its own MISSING sentinel from dumps. A new sentinel("MISSING") is a different object.
+    # These fields allow omission but reject explicit JSON null.
+    username: str | MISSING = Field(default=MISSING, min_length=1, max_length=USERNAME_MAX_LENGTH)
+    password: str | MISSING = Field(default=MISSING, min_length=1, max_length=PASSWORD_MAX_LENGTH)
+    energy: int | MISSING = MISSING
 
 
 class UserOut(BaseModel):

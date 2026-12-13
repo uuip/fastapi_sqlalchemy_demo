@@ -3,14 +3,20 @@ from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
+from fastapi import status
+from psycopg.errors import UniqueViolation
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import ApiException
 from app.core.password import hash_password
 from app.models import User
 from app.schemas.account import AccountSchema
 from app.schemas.pagination import CursorPage, CursorPagination, OffsetPage, OffsetPagination
 from app.schemas.user import UserOut
+
+UPDATABLE_USER_FIELDS = frozenset({"username", "password", "energy"})
 
 
 async def list_users(s: AsyncSession, *, pagination: OffsetPagination) -> OffsetPage[UserOut]:
@@ -32,6 +38,23 @@ async def get_user(s: AsyncSession, *, user_id: int) -> User | None:
     return await s.get(User, user_id)
 
 
+def is_duplicate_username(exc: IntegrityError) -> bool:
+    return (
+        isinstance(exc.orig, UniqueViolation)
+        and exc.orig.diag.table_name == User.__tablename__
+        and exc.orig.diag.constraint_name == "user_username_key"
+    )
+
+
+async def _flush_user(s: AsyncSession) -> None:
+    try:
+        await s.flush()
+    except IntegrityError as exc:
+        if is_duplicate_username(exc):
+            raise ApiException("Username already exists", status_code=status.HTTP_409_CONFLICT) from exc
+        raise
+
+
 async def create_user(
     s: AsyncSession,
     *,
@@ -41,7 +64,7 @@ async def create_user(
 ) -> User:
     user = User(username=username, password=await hash_password(password), energy=energy)
     s.add(user)
-    await s.flush()
+    await _flush_user(s)
     return user
 
 
@@ -51,14 +74,17 @@ async def update_user(
     user_id: int,
     fields: Mapping[str, Any],
 ) -> User | None:
+    unknown = fields.keys() - UPDATABLE_USER_FIELDS
+    if unknown:
+        raise ValueError(f"Unsupported user fields: {', '.join(sorted(unknown))}")
     user = await get_user(s, user_id=user_id)
-    if user is None:
-        return None
+    if user is None or not fields:
+        return user
     for name, value in fields.items():
         if name == "password":
             value = await hash_password(value)
         setattr(user, name, value)
-    await s.flush()
+    await _flush_user(s)
     return user
 
 
