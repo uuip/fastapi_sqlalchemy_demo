@@ -1,12 +1,12 @@
 import logging
 from contextlib import asynccontextmanager
+from importlib.util import find_spec
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.admin import register_admin
 from app.api import api_router
 from app.config import settings
 from app.core.db import engine
@@ -46,7 +46,9 @@ def create_app(
 
     app.include_router(api_router)
     app.mount("/static", StaticFiles(directory="static"), name="static")
-    if include_admin:
+    if include_admin and find_spec("sqladmin") and find_spec("app.admin"):
+        from app.admin import register_admin
+
         register_admin(app)
     return app
 
