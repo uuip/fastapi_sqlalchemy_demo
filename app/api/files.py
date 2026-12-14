@@ -1,42 +1,27 @@
-from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import APIRouter, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter
+from fastapi.responses import Response
 
-from app.config import STATIC_DIR
-from app.core.exceptions import ApiException
-from app.schemas.response import DEFAULT_RESPONSES, error_response
+from app.schemas.response import DEFAULT_RESPONSES
 
 file_api = APIRouter(prefix="/files", tags=["File Download"], responses=DEFAULT_RESPONSES)
 
-
-def _resolve_download_path(filename: str) -> Path:
-    static_dir = STATIC_DIR.resolve()
-    try:
-        file_path = (static_dir / filename).resolve(strict=True)
-    except OSError:
-        raise ApiException(msg="File not found", status_code=status.HTTP_404_NOT_FOUND) from None
-
-    if not file_path.is_relative_to(static_dir) or not file_path.is_file():
-        raise ApiException(msg="File not found", status_code=status.HTTP_404_NOT_FOUND)
-
-    return file_path
+SAMPLE_FILENAME = "示例文件.txt"
+SAMPLE_CONTENT = b"This file is generated in memory for the download example.\n"
 
 
 @file_api.get(
-    "/download/{filename}",
-    response_class=FileResponse,
-    responses={
-        200: {
-            "description": "File attachment (sample.txt is plain text)",
-            "content": {
-                "text/plain": {},
-                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
-            },
-        },
-        **error_response(404, "File not found"),
-    },
+    "/download",
+    response_class=Response,
+    responses={200: {"description": "Generated text attachment", "content": {"text/plain": {}}}},
 )
-async def download_file(filename: str):
-    file_path = _resolve_download_path(filename)
-    return FileResponse(path=file_path, filename=file_path.name)
+async def download_sample() -> Response:
+    # Non-ASCII filenames need the RFC 5987 filename* form.
+    # For a file on disk, FileResponse streams it and builds this header from filename:
+    # return FileResponse(path, filename=SAMPLE_FILENAME)
+    return Response(
+        SAMPLE_CONTENT,
+        media_type="text/plain",
+        headers={"Content-Disposition": f"attachment; filename*=utf-8''{quote(SAMPLE_FILENAME)}"},
+    )

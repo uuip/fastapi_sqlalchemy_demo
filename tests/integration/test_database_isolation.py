@@ -32,7 +32,7 @@ async def test_integration_suite_rejects_the_application_database(async_engine, 
             else:
                 env.pop("TEST_DB_URL", None)
             process = subprocess.run(
-                [sys.executable, "-m", "pytest", "tests/integration/test_static_files.py", "-o", "addopts=", "-q"],
+                [sys.executable, "-m", "pytest", "tests/integration/test_app.py", "-o", "addopts=", "-q"],
                 env=env,
                 capture_output=True,
                 text=True,

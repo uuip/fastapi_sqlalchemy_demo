@@ -29,7 +29,6 @@ COPY --link --from=builder /opt/venv /opt/venv
 COPY ./app app
 COPY ./migrations migrations
 COPY ./alembic.ini alembic.ini
-COPY ./static static
 
 ENTRYPOINT ["uvicorn", "app.main:app"]
 CMD ["--host", "0.0.0.0", "--port", "8000", "--workers", "2"]

@@ -72,7 +72,7 @@ curl -fsS "$base/account/$id" | jq '.data'
 | JWT、依赖注入 | 对照 `PATCH /users/{user_id}` 与 `POST /account/update` | [登录](app/services/auth.py) · [依赖](app/deps.py) |
 | 异步事务 | 服务 `flush`，写路由 `commit`，依赖在异常时回滚 | [会话](app/core/db.py) · [持久化测试](tests/integration/test_committed_writes.py) |
 | 参数与上传 | `POST /example/upload` 按顺序配对 `files` 和 `template_ids` | [示例](app/api/param_examples.py) |
-| 文件与后台任务 | `GET /files/download/sample.txt` 下载附件，`POST /bg/send-email` 仅模拟发送 | [文件](app/api/files.py) · [后台任务](app/api/background.py) |
+| 文件与后台任务 | `GET /files/download` 下载内存生成、中文文件名的附件，`POST /bg/send-email` 仅模拟发送 | [文件](app/api/files.py) · [后台任务](app/api/background.py) |
 | 请求日志与异常 | `GET /account/q?energy=0` 演示 400，负数演示 422 | [logging](app/core/logging.py) · [异常处理](app/core/exception_handlers.py) |
 | SQLAdmin（可选） | 使用上面创建的用户登录 `/admin/`，编辑时口令留空可保持原值 | [后台](app/admin.py) |
 

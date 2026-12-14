@@ -61,11 +61,9 @@ async def test_openapi_documents_recent_demo_routes_accurately(client):
 async def test_openapi_matches_file_and_account_response_types(client):
     schema = (await client.get("/openapi.json")).json()
     paths = schema["paths"]
-    files = paths["/files/download/{filename}"]["get"]["responses"]
-    assert "text/plain" in files["200"]["content"]
-    assert "application/json" not in files["200"]["content"]
-    assert set(files["404"]["content"]) == {"application/json"}
-
+    files = paths["/files/download"]["get"]["responses"]
+    assert set(files["200"]["content"]) == {"text/plain"}
+    assert set(files["500"]["content"]) == {"application/json"}
     models = schema["components"]["schemas"]
     for path, keys in (("/account/add", {"id"}), ("/account/update", {"id", "operator"})):
         success = paths[path]["post"]["responses"]["200"]["content"]["application/json"]
