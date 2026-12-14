@@ -75,7 +75,6 @@ async def test_openapi_error_responses_include_runtime_shape_examples(client):
     update_401 = schema["paths"]["/account/update"]["post"]["responses"]["401"]
     update_404 = schema["paths"]["/account/update"]["post"]["responses"]["404"]
     add_account_500 = schema["paths"]["/account/add"]["post"]["responses"]["500"]
-    file_404 = schema["paths"]["/files/download/{filename}"]["get"]["responses"]["404"]
 
     assert login_401["content"]["application/json"]["example"] == {
         "code": 401,
@@ -109,10 +108,6 @@ async def test_openapi_error_responses_include_runtime_shape_examples(client):
     assert update_404["content"]["application/json"]["example"] == {
         "code": 404,
         "msg": "Account not found",
-    }
-    assert file_404["content"]["application/json"]["example"] == {
-        "code": 404,
-        "msg": "File not found",
     }
 
     error_response = schema["components"]["schemas"]["ErrorResponse"]
@@ -168,7 +163,7 @@ async def test_streams_document_json_errors_without_changing_success_media_types
         responses = paths[path]["get"]["responses"]
         assert set(responses["200"]["content"]) == {media_type}
         assert set(responses["500"]["content"]) == {"application/json"}
-        error = responses["500"]["content"]["application/json"]
+        error =responses["500"]["content"]["application/json"]
         assert error["schema"]["$ref"].endswith("/ErrorResponse")
         assert error["example"] == {"code": 500, "msg": "Internal server error"}
 

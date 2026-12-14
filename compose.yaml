@@ -1,6 +1,6 @@
 name: fastapi_demo
 x-common-env: &common-env
-  DB_URL: "postgresql+psycopg://postgres:postgres@host.docker.internal/project"
+  DB_URL: ${DB_URL:?Set DB_URL to a PostgreSQL address reachable from containers}
 
 services:
   api:

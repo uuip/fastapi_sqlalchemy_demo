@@ -1,4 +1,5 @@
 import json
+from urllib.parse import quote
 
 
 async def test_gzip_middleware_compresses_large_response(client):
@@ -31,11 +32,12 @@ def test_simulate_send_email_is_async_to_avoid_blocking_workers():
     assert inspect.iscoroutinefunction(simulate_send_email)
 
 
-async def test_file_download_endpoint_serves_static_sample(client):
-    rsp = await client.get("/files/download/sample.txt")
+async def test_file_download_endpoint_serves_generated_sample(client):
+    rsp = await client.get("/files/download")
 
     assert rsp.status_code == 200
-    assert rsp.headers["content-disposition"] == 'attachment; filename="sample.txt"'
+    assert rsp.headers["content-type"].startswith("text/plain")
+    assert rsp.headers["content-disposition"] == f"attachment; filename*=utf-8''{quote('示例文件.txt')}"
     assert rsp.text.strip()
 
 

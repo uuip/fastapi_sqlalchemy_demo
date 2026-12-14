@@ -94,28 +94,23 @@ async def log_request(request: Request) -> None:
     if request.query_params:
         logger.info("%s %s query: %s", method, path, pretty_data(redact_data(_query_params_dict(request))))
 
-    if method not in {"POST", "PUT", "PATCH"}:
+    if method not in {"POST", "PUT", "PATCH"} or request.headers.get("content-length") == "0":
         return
 
-    raw_length = request.headers.get("content-length")
-    if raw_length == "0":
-        return
     media_type = request.headers.get("content-type", "").partition(";")[0].lower().strip()
-    if not media_type or media_type == "application/json" or media_type.endswith("+json"):
-        if raw_length is not None and raw_length.isdigit() and int(raw_length) > MAX_LOG_BODY_BYTES:
-            logger.info("%s %s body (%s bytes, omitted)", method, path, raw_length)
-            return
-        raw_body = await request.body()
-        if not raw_body:
-            return
-        if len(raw_body) > MAX_LOG_BODY_BYTES:
-            logger.info("%s %s body (%d bytes, omitted)", method, path, len(raw_body))
-            return
-        try:
-            body = json.loads(raw_body)
-        except json.JSONDecodeError, UnicodeDecodeError:
-            pass
-        else:
-            logger.info("%s %s body: %s", method, path, pretty_data(redact_data(body)))
-            return
-    logger.info("%s %s body (non-JSON)", method, path)
+    if media_type and media_type != "application/json" and not media_type.endswith("+json"):
+        logger.info("%s %s body (non-JSON)", method, path)
+        return
+
+    raw_body = await request.body()
+    if not raw_body:
+        return
+    if len(raw_body) > MAX_LOG_BODY_BYTES:
+        logger.info("%s %s body (%d bytes, omitted)", method, path, len(raw_body))
+        return
+    try:
+        body = json.loads(raw_body)
+    except json.JSONDecodeError, UnicodeDecodeError:
+        logger.info("%s %s body (non-JSON)", method, path)
+        return
+    logger.info("%s %s body: %s", method, path, pretty_data(redact_data(body)))
