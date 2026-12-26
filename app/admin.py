@@ -1,31 +1,33 @@
+import hmac
+
 from fastapi import FastAPI
+from pydantic import ValidationError
 from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
 from sqlalchemy.exc import IntegrityError
 from starlette.requests import Request
 from wtforms import Form, IntegerField, PasswordField, StringField
-from wtforms.validators import InputRequired, Length, Optional
+from wtforms.validators import InputRequired, Length, NumberRange, Optional
 
 from app.config import settings
 from app.core import db
 from app.core.exceptions import ApiException
 from app.core.password import hash_password
 from app.models import User
-from app.schemas.auth import PASSWORD_MAX_LENGTH, USERNAME_MAX_LENGTH
+from app.schemas.auth import PASSWORD_MAX_LENGTH, USERNAME_MAX_LENGTH, LoginRequest
 from app.services.auth import authenticate_token, login_user
 from app.services.user import is_duplicate_username
 
 
 class AdminAuth(AuthenticationBackend):
     async def login(self, request: Request) -> bool:
-        form = await request.form()
-        username = form.get("username")
-        password = form.get("password")
-        if not isinstance(username, str) or not isinstance(password, str) or not username or not password:
+        try:
+            credentials = LoginRequest.model_validate(await request.form())
+        except ValidationError:
             return False
         try:
             async with db.session_factory() as s:
-                token = await login_user(s, username=username, password=password)
+                token = await login_user(s, username=credentials.username, password=credentials.password)
         except ApiException:
             return False
         request.session.update({"token": token.access_token})
@@ -48,12 +50,15 @@ class AdminAuth(AuthenticationBackend):
 
 
 class UserForm(Form):
-    username = StringField(validators=[InputRequired(), Length(max=USERNAME_MAX_LENGTH)])
+    username = StringField(
+        filters=[lambda value: value.strip() if isinstance(value, str) else ""],
+        validators=[InputRequired(), Length(min=1, max=USERNAME_MAX_LENGTH)],
+    )
     password = PasswordField(
         validators=[Optional(strip_whitespace=False), Length(max=PASSWORD_MAX_LENGTH)],
         description="Required for new accounts. Leave blank when editing to keep the current password.",
     )
-    energy = IntegerField(default=0, validators=[InputRequired()])
+    age = IntegerField(default=0, validators=[InputRequired(), NumberRange(min=0)])
 
 
 class UserAdmin(ModelView, model=User):
@@ -89,5 +94,6 @@ class UserAdmin(ModelView, model=User):
 
 
 def register_admin(app: FastAPI) -> None:
-    admin = Admin(app, db.engine, authentication_backend=AdminAuth(secret_key=settings.secret_key))
+    cookie_key = hmac.digest(settings.secret_key.encode(), b"sqladmin-session", "sha256").hex()
+    admin = Admin(app, db.engine, authentication_backend=AdminAuth(secret_key=cookie_key))
     admin.add_view(UserAdmin)

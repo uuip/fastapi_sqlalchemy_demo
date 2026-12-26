@@ -2,6 +2,7 @@ from contextlib import nullcontext
 from unittest.mock import AsyncMock, Mock, sentinel
 
 import pytest
+from starlette.datastructures import FormData
 
 from app.core.exceptions import ApiException
 from app.schemas.auth import Token
@@ -33,9 +34,13 @@ async def test_admin_login_rejects_missing_username_without_opening_session(auth
     session_factory.assert_not_called()
 
 
-async def test_admin_login_rejects_non_string_form_values(auth, session_factory):
-    assert await auth.login(RequestStub({"username": object(), "password": "password"})) is False
-    session_factory.assert_not_called()
+@pytest.mark.parametrize(
+    ("username", "password"),
+    [(object(), "password"), ("alice", object()), ("  ", "password"), ("alice", ""), ("alice", "p" * 129)],
+)
+async def test_admin_login_rejects_invalid_form_values(auth, session_factory, username, password):
+    session_factory.side_effect = AssertionError("Invalid form data must not open a database session")
+    assert await auth.login(RequestStub({"username": username, "password": password})) is False
 
 
 def test_user_admin_excludes_password_from_details(admin_views):
@@ -44,15 +49,22 @@ def test_user_admin_excludes_password_from_details(admin_views):
     assert User.password in admin_views.UserAdmin.column_details_exclude_list
 
 
+def test_user_form_trims_username_and_rejects_negative_age(admin_views):
+    invalid_age_form = admin_views.UserForm(FormData({"username": "  alice  ", "password": "pw", "age": "-1"}))
+    assert invalid_age_form.validate() is False
+    assert set(invalid_age_form.errors) == {"age"}
+    assert invalid_age_form.username.data == "alice"
+
+
 async def test_admin_login_stores_token_when_credentials_are_valid(auth, session_factory, admin_views, monkeypatch):
     login = AsyncMock(return_value=Token(access_token="admin-token"))
     monkeypatch.setattr(admin_views, "login_user", login)
-    request = RequestStub({"username": "alice", "password": "password"})
+    request = RequestStub({"username": "  alice  ", "password": " password "})
 
     assert await auth.login(request) is True
     assert request.session == {"token": "admin-token"}
     session_factory.assert_called_once_with()
-    login.assert_awaited_once_with(sentinel.session, username="alice", password="password")
+    login.assert_awaited_once_with(sentinel.session, username="alice", password=" password ")
 
 
 async def test_admin_login_returns_false_when_service_rejects_credentials(

@@ -14,9 +14,9 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.execute(
         'UPDATE "user" SET '
-        'created_at = COALESCE(created_at, updated_at, CURRENT_TIMESTAMP), '
-        'updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP) '
-        'WHERE created_at IS NULL OR updated_at IS NULL'
+        "created_at = COALESCE(created_at, updated_at, CURRENT_TIMESTAMP), "
+        "updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP) "
+        "WHERE created_at IS NULL OR updated_at IS NULL"
     )
     for column in ("created_at", "updated_at"):
         op.alter_column("user", column, existing_type=postgresql.TIMESTAMP(timezone=True, precision=0), nullable=False)

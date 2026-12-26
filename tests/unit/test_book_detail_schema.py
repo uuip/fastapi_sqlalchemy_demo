@@ -2,35 +2,36 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.schemas.account import AccountSchema
+from app.schemas.book_detail import BookDetail
 
 
-class AccountObject:
+class BookObject:
     id = 1
-    username = "alice"
-    password = "hashed-password"
+    book_no = "A"
+    title = "The Odyssey"
     updated_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     created_at = datetime(2026, 1, 1, 3, 4, 5, tzinfo=UTC)
-    energy = 123
+    pages = 123
 
 
-def test_account_schema_validates_from_object_attributes():
-    schema = AccountSchema.model_validate(AccountObject())
+def test_book_schema_validates_from_object_attributes():
+    schema = BookDetail.model_validate(BookObject())
 
     assert schema.id == 1
-    assert schema.username == "alice"
-    assert schema.energy == 123
+    assert schema.book_no == "A"
+    assert schema.title == "The Odyssey"
+    assert schema.pages == 123
 
 
-def test_account_schema_transforms_timestamp_ints():
-    schema = AccountSchema.model_validate(
+def test_book_schema_transforms_timestamp_ints():
+    schema = BookDetail.model_validate(
         {
             "id": 1,
-            "username": "alice",
-            "password": "hashed-password",
+            "book_no": "A",
+            "title": "The Odyssey",
             "updated_at": 1767225600,
             "created_at": 1767225600,
-            "energy": 123,
+            "pages": 123,
         }
     )
 
@@ -39,8 +40,8 @@ def test_account_schema_transforms_timestamp_ints():
     assert schema.model_dump(mode="json")["created_at"] == "2026-01-01T00:00:00Z"
 
 
-def test_account_schema_preserves_utc_from_object_attributes():
-    schema = AccountSchema.model_validate(AccountObject())
+def test_book_schema_preserves_utc_from_object_attributes():
+    schema = BookDetail.model_validate(BookObject())
 
     assert isinstance(schema.model_dump()["created_at"], datetime)
     data = schema.model_dump(mode="json")
@@ -60,7 +61,7 @@ def test_account_schema_preserves_utc_from_object_attributes():
         ("2025-12-31T11:30:00-05:00", "2025-12-31T11:30:00-05:00", 2025),
     ],
 )
-def test_account_schema_preserves_input_timezone_and_year(value, expected, year):
-    account = AccountSchema(id=1, username="alice", energy=0, created_at=value, updated_at=value)
-    assert account.created_at.isoformat() == account.updated_at.isoformat() == expected
-    assert account.created_year == year
+def test_book_schema_preserves_input_timezone_and_year(value, expected, year):
+    book = BookDetail(id=1, book_no="A", title="The Odyssey", pages=0, created_at=value, updated_at=value)
+    assert book.created_at.isoformat() == book.updated_at.isoformat() == expected
+    assert book.created_year == year

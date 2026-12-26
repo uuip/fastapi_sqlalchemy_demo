@@ -30,5 +30,9 @@ COPY ./app app
 COPY ./migrations migrations
 COPY ./alembic.ini alembic.ini
 
+RUN chmod -R a+rX app migrations alembic.ini
+
+USER 10001:10001
+
 ENTRYPOINT ["uvicorn", "app.main:app"]
 CMD ["--host", "0.0.0.0", "--port", "8000", "--workers", "2"]

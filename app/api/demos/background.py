@@ -3,6 +3,7 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Body
+from pydantic import BaseModel
 
 from app.schemas.response import DEFAULT_RESPONSES
 
@@ -16,10 +17,17 @@ async def simulate_send_email(email: str, message: str):
     logger.info("Email sent to %s: %s", email, message)
 
 
-Email = Annotated[str, Body(embed=True, min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")]
+Email = Annotated[
+    str,
+    Body(embed=True, min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$"),
+]
 
 
-@bg_api.post("/send-email")
+class EmailScheduled(BaseModel):
+    message: str
+
+
+@bg_api.post("/send-email", response_model=EmailScheduled)
 async def send_email_bg(email: Email, background_tasks: BackgroundTasks):
     background_tasks.add_task(simulate_send_email, email, "Welcome!")
     return {"message": "Email task scheduled"}

@@ -1,31 +1,32 @@
-from pathlib import Path
+from typing import Any
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import URL, make_url
+from pydantic import Field, field_validator
 
-from app.core.timezone import SHANGHAI_TZ
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-_env_file = BASE_DIR / ".env"
+from app.db_config import DatabaseSettings
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=_env_file, extra="ignore")
-
-    db_url: str = Field(description="Database connection string")
+class Settings(DatabaseSettings):
+    pool_size: int = Field(10, ge=1)
+    max_overflow: int = Field(5, ge=0)
+    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
     secret_key: str = Field(description="Secret key for JWT tokens (generate with: openssl rand -hex 32)")
-    jwt_expire_days: int = Field(30, description="JWT token expiration in days")
+    jwt_expire_days: int = Field(30, gt=0, description="JWT token expiration in days")
     openapi_url: str | None = Field("/openapi.json", description="OpenAPI schema URL, set empty to disable docs")
 
+    @field_validator("secret_key")
+    @classmethod
+    def validate_secret_key(cls, value: str) -> str:
+        stripped = value.strip()
+        if len(stripped.encode()) < 32:
+            raise ValueError("SECRET_KEY must contain at least 32 bytes")
+        return stripped
 
-def database_connect_args(db_url: str | URL) -> dict[str, str]:
-    url = make_url(db_url)
-    if url.get_backend_name() != "postgresql":
-        return {}
-    # Set the timezone at startup so a rollback cannot undo it.
-    options = url.normalized_query.get("options", ())
-    return {"options": " ".join((*options, f"-c timezone={SHANGHAI_TZ.key}"))}
+    @field_validator("openapi_url", mode="before")
+    @classmethod
+    def normalize_openapi_url(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 settings = Settings()

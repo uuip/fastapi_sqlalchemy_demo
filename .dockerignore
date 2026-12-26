@@ -1,11 +1,11 @@
-__pycache__/
+**/__pycache__/
 __pypackages__/
 ._*
 .cache
 .coverage
 .coverage.*
 .dmypy.json
-.DS_Store
+**/.DS_Store
 .eggs/
 .env
 .history/

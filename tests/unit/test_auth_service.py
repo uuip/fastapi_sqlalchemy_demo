@@ -6,9 +6,19 @@ from jwt import PyJWTError
 
 from app.core.password import hash_password_sync, password_hash
 from app.core.token import create_token
+from app.schemas.auth import LoginRequest
 from app.services import auth as auth_service
 
-pytestmark = pytest.mark.usefixtures("unit_settings")
+
+def test_login_request_strips_username_but_preserves_password_whitespace():
+    req = LoginRequest(username="  alice  ", password="  secret  ")
+    assert req.username == "alice"
+    assert req.password == "  secret  "
+
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        LoginRequest(username="   ", password="secret")
 
 
 class FakeSession:
@@ -156,3 +166,19 @@ async def test_login_verifies_password_outside_the_event_loop(monkeypatch):
     assert token.access_token
     assert len(threads) == 1
     assert threads[0] != main_thread
+
+
+async def test_missing_user_still_verifies_one_argon2_hash(monkeypatch):
+    verified = []
+    verify = password_hash.verify
+
+    def track(plain, hashed):
+        verified.append(hashed)
+        return verify(plain, hashed)
+
+    monkeypatch.setattr(password_hash, "verify", track)
+    with pytest.raises(auth_service.ApiException) as error:
+        await auth_service.login_user(FakeSession(None), username="missing", password="password")
+    assert error.value.status_code == 401
+    assert len(verified) == 1
+    assert verified[0].startswith("$argon2id$")

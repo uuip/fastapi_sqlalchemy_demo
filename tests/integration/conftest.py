@@ -1,24 +1,36 @@
 import os
 import subprocess
 import sys
+from functools import partial
+from importlib.util import find_spec
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import MetaData, NullPool, Table, create_engine, make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.config import database_connect_args
 from app.core import db
-from app.main import api, app
+from app.db_config import DatabaseSettings, database_connect_args
+from app.factory import create_app, wrap_cors
 from app.models import Base
 from migrations.ensure_db import ensure_sync_driver
 from tests.integration.helpers import create_user, login
+
+
+class ApplicationDatabase(DatabaseSettings):
+    db_url: str | None = None
+
 
 test_db_url = os.environ.get("TEST_DB_URL")
 if not test_db_url:
     raise pytest.UsageError("TEST_DB_URL must explicitly name an independent PostgreSQL test database")
 url = make_url(test_db_url)
-if not url.database or url.database == db.engine.url.database:
+application_url = ApplicationDatabase().db_url
+if (
+    url.get_backend_name() != "postgresql"
+    or not url.database
+    or (application_url and url.database == make_url(application_url).database)
+):
     raise pytest.UsageError("TEST_DB_URL must name a different database from DB_URL")
 
 
@@ -29,29 +41,38 @@ async def async_engine():
     await engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def isolate_database(async_engine, monkeypatch, test_settings):
+    test_settings.db_url = test_db_url
+    monkeypatch.setattr(db, "engine", async_engine)
+    monkeypatch.setattr(db, "session_factory", async_sessionmaker(async_engine, expire_on_commit=False))
+
+
 @pytest.fixture
 async def db_session(async_engine, monkeypatch):
-    async with async_engine.connect() as connection:
-        transaction = await connection.begin()
+    async with async_engine.connect() as connection, connection.begin() as transaction:
         factory = async_sessionmaker(connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
-        # SQLAdmin opens its own sessions outside FastAPI's dependency system.
         monkeypatch.setattr(db, "session_factory", factory)
-        async with factory() as session:
-            # Share the identity map so endpoint updates reach objects held by the test.
-            async def override_session():
-                try:
-                    yield session
-                except Exception:
-                    await session.rollback()
-                    raise
-
-            monkeypatch.setitem(api.dependency_overrides, db.async_session, override_session)
-            yield session
-        await transaction.rollback()
+        try:
+            async with factory() as session:
+                yield session
+        finally:
+            await transaction.rollback()
 
 
 @pytest.fixture
-async def client(db_session):
+def app(db_session, monkeypatch):
+    if find_spec("sqladmin") and find_spec("app.admin"):
+        from app import admin
+
+        # SQLAdmin configures its own autoflush policy on the supplied session maker.
+        factory = async_sessionmaker(db_session.bind, join_transaction_mode="create_savepoint")
+        monkeypatch.setattr(admin, "Admin", partial(admin.Admin, session_maker=factory))
+    return wrap_cors(create_app())
+
+
+@pytest.fixture
+async def client(app):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
 

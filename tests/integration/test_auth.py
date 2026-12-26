@@ -2,7 +2,7 @@ from tests.integration.helpers import create_user
 
 
 async def test_login_returns_bearer_token(client, db_session):
-    await create_user(db_session, username="login-user", energy=10)
+    await create_user(db_session, username="login-user", age=10)
 
     rsp = await client.post("/token", json={"username": "login-user", "password": "password"})
 
@@ -14,7 +14,7 @@ async def test_login_returns_bearer_token(client, db_session):
 
 
 async def test_login_rejects_wrong_password(client, db_session):
-    await create_user(db_session, username="login-user", energy=10)
+    await create_user(db_session, username="login-user", age=10)
 
     rsp = await client.post("/token", json={"username": "login-user", "password": "wrong"})
 

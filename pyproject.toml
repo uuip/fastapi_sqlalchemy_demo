@@ -5,15 +5,15 @@ description = "FastAPI and async SQLAlchemy examples with PostgreSQL"
 readme = "README.md"
 requires-python = ">=3.14,<4"
 dependencies = [
-    "fastapi>=0.168.0",
-    "python-multipart >=0.0.34",
+    "fastapi>=0.168.5",
+    "python-multipart >=0.0.37",
     "pyjwt>=2.15.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
-    "uvicorn>=0.56.0",
+    "uvicorn>=0.58.0",
     "alembic>=1.20.1",
     "sqlalchemy[asyncio]>=2.1.10",
-    "psycopg[binary]>=3.3.10",
+    "psycopg[binary]>=3.3.11",
     "pwdlib[argon2]>=0.4.2",
 ]
 
@@ -22,15 +22,15 @@ package = false
 exclude-dependencies = ["uvloop"]
 
 [tool.pytest.ini_options]
-addopts = "-s"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "fixture-scope"
 pythonpath = "."
 testpaths = ["tests"]
 
 [dependency-groups]
+dev = ["ruff>=0.17.8"]
 admin = [
-    "sqladmin>=0.33.0",
+    "sqladmin>=0.34.0",
     "wtforms>=3.2.2",
     "itsdangerous>=2.2.0",
 ]
@@ -38,7 +38,7 @@ test = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "httpx>=0.29.0",
-    "pyyaml>=6.0.4",
+    "pyyaml>=6.0.5",
 ]
 
 [tool.ruff]

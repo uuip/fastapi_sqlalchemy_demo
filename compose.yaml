@@ -7,10 +7,15 @@ services:
     image: fastapi_demo
     build: .
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
       <<: *common-env
+      SECRET_KEY:
+      CORS_ORIGINS:
+      POOL_SIZE:
+      MAX_OVERFLOW:
+      JWT_EXPIRE_DAYS:
+      OPENAPI_URL:
+      LOG_LEVEL:
     ports:
       - "8000:8000"
     depends_on:
@@ -20,9 +25,6 @@ services:
   migration:
     image: fastapi_demo
     restart: on-failure
-    env_file:
-      - .env
-    environment:
-      <<: *common-env
+    environment: *common-env
     entrypoint: [ ]
     command: [ "sh", "-c", "python -m migrations.ensure_db && alembic upgrade head" ]

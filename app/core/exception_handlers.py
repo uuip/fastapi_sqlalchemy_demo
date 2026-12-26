@@ -69,6 +69,5 @@ def install_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled_error(request: Request, exc: Exception) -> Response:
-        # Log traceback here too so non-Uvicorn runtimes and tests never lose error context.
-        logger.error("Unhandled error: %s %s", request.method, request.url.path, exc_info=exc)
+        # ServerErrorMiddleware re-raises exc to the ASGI server, which logs the traceback once.
         return _error_response(status.HTTP_500_INTERNAL_SERVER_ERROR, INTERNAL_ERROR_MSG)

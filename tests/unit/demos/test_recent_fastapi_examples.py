@@ -15,7 +15,7 @@ async def test_background_task_endpoint_schedules_email(client, monkeypatch):
     async def fake_send_email(email: str, message: str):
         calls.append((email, message))
 
-    monkeypatch.setattr("app.api.background.simulate_send_email", fake_send_email)
+    monkeypatch.setattr("app.api.demos.background.simulate_send_email", fake_send_email)
 
     rsp = await client.post("/bg/send-email", json={"email": "user@example.com"})
 
@@ -27,7 +27,7 @@ async def test_background_task_endpoint_schedules_email(client, monkeypatch):
 def test_simulate_send_email_is_async_to_avoid_blocking_workers():
     import inspect
 
-    from app.api.background import simulate_send_email
+    from app.api.demos.background import simulate_send_email
 
     assert inspect.iscoroutinefunction(simulate_send_email)
 

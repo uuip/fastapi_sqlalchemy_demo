@@ -1,59 +1,12 @@
 import logging
-from contextlib import asynccontextmanager
-from importlib.util import find_spec
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.gzip import GZipMiddleware
+from app.core.logging import setup_logging, unify_uvicorn_logging
+from app.factory import create_app, wrap_cors
 
-from app.api import api_router
-from app.config import settings
-from app.core.db import engine
-from app.core.exception_handlers import install_exception_handlers
-from app.core.logging import setup_logging
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    try:
-        yield
-    finally:
-        await engine.dispose()
-
-
-def create_app(
-    *,
-    openapi_url: str | None = settings.openapi_url,
-    include_admin: bool = True,
-) -> FastAPI:
-    app = FastAPI(
-        title="FastAPI SQLAlchemy Demo",
-        description="A demonstration project using FastAPI with SQLAlchemy",
-        version="1.0.0",
-        lifespan=lifespan,
-        openapi_url=openapi_url,
-    )
-    setup_logging()
-    # app.core.logging.unify_uvicorn_logging() can also route Uvicorn logs through the root logger.
-    install_exception_handlers(app)
-    app.add_middleware(GZipMiddleware, minimum_size=1000)
-
-    @app.post("/health", description="Health check")
-    @app.get("/health", description="Health check")
-    async def health():
-        return {"ok": True}
-
-    app.include_router(api_router)
-    if include_admin and find_spec("sqladmin") and find_spec("app.admin"):
-        from app.admin import register_admin
-
-        register_admin(app)
-    return app
-
-
+setup_logging()
+unify_uvicorn_logging()
 api = create_app()
-# Wrap ServerErrorMiddleware too, so even unexpected errors carry CORS headers.
-app = CORSMiddleware(api, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app = wrap_cors(api)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,9 @@ from app.core.token import create_token, decode_token
 from app.models import User
 from app.schemas.auth import Token
 
+# Precomputed with the same Argon2 parameters as real passwords.
+DUMMY_HASH = "$argon2id$v=19$m=65536,t=3,p=4$pkdkz7HnkOHLUERK8vrLtw$DPPUkOv3m+EEGq1OAVthaP9LJxx236PGS5rQ2zubpu4"
+
 
 def credentials_exception(msg: str = "Could not validate credentials") -> ApiException:
     return ApiException(
@@ -23,9 +26,8 @@ def credentials_exception(msg: str = "Could not validate credentials") -> ApiExc
 async def login_user(s: AsyncSession, *, username: str, password: str) -> Token:
     auth_exception = credentials_exception("Incorrect username or password")
     user = await s.scalar(select(User).where(User.username == username))
-    if not user:
-        raise auth_exception
-    if not await verify_password(password, user.password):
+    valid = await verify_password(password, user.password if user else DUMMY_HASH)
+    if not user or not valid:
         raise auth_exception
 
     return create_token(data={"id": user.id})

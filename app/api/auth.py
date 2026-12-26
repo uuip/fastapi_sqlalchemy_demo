@@ -14,9 +14,8 @@ token_api = APIRouter(
 
 @token_api.post(
     "",
-    response_model=Rsp[Token],
     summary="Login and get access token",
     description="Authenticate with username and password to receive a JWT token",
 )
 async def login(s: SessionDep, credentials: LoginRequest) -> Rsp[Token]:
-    return Rsp(await login_user(s, username=credentials.username, password=credentials.password))
+    return Rsp(data=await login_user(s, username=credentials.username, password=credentials.password))

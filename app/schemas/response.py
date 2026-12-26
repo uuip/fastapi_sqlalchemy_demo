@@ -13,9 +13,6 @@ class Rsp[T](BaseModel):
     msg: str = Field("success", description="response description message")
     data: T | None = Field(None, description="response data")
 
-    def __init__(self, data: T | None = None, **kwargs: Any) -> None:
-        super().__init__(data=data, **kwargs)
-
 
 class ValidationErrorItem(BaseModel):
     type: str = Field(description="validation error type")
@@ -42,32 +39,15 @@ def error_response(
     *,
     model: type[ErrorResponse[Any]] = ErrorResponse,
     data: Any = None,
-    examples: dict[str, tuple[str, str]] | None = None,
 ) -> dict[int, dict[str, Any]]:
-    """Build an OpenAPI responses mapping that can be combined with other status codes."""
-    if examples is not None and (msg is not None or data is not None):
-        raise ValueError("Cannot combine 'examples' with 'msg' or 'data'")
-
+    """Document a single error example validated against its response model."""
     description = HTTPStatus(status_code).phrase
-    if examples is not None:
-        payload: dict[str, Any] = {
-            "examples": {
-                name: {
-                    "summary": summary,
-                    "value": model(code=status_code, msg=example_msg).model_dump(mode="json"),
-                }
-                for name, (summary, example_msg) in examples.items()
-            }
-        }
-    else:
-        example = model(code=status_code, msg=description if msg is None else msg, data=data)
-        payload = {"example": example.model_dump(mode="json")}
-
+    example = model(code=status_code, msg=description if msg is None else msg, data=data)
     return {
         status_code: {
             "model": model,
             "description": description,
-            "content": {"application/json": payload},
+            "content": {"application/json": {"example": example.model_dump(mode="json")}},
         }
     }
 
@@ -80,10 +60,21 @@ VALIDATION_ERROR = error_response(
 )
 DEFAULT_RESPONSES = VALIDATION_ERROR | error_response(500, INTERNAL_ERROR_MSG)
 DB_RESPONSES = VALIDATION_ERROR | error_response(500, DATABASE_ERROR_MSG)
-BEARER_RESPONSES = error_response(
-    401,
-    examples={
-        "missing_credentials": ("Missing credentials", "Not authenticated"),
-        "invalid_credentials": ("Invalid credentials", "Could not validate credentials"),
+
+_BEARER_EXAMPLES = {
+    "missing_credentials": {
+        "summary": "Missing credentials",
+        "value": ErrorResponse(code=401, msg="Not authenticated").model_dump(mode="json"),
     },
-)
+    "invalid_credentials": {
+        "summary": "Invalid credentials",
+        "value": ErrorResponse(code=401, msg="Could not validate credentials").model_dump(mode="json"),
+    },
+}
+BEARER_RESPONSES = {
+    401: {
+        "model": ErrorResponse,
+        "description": HTTPStatus.UNAUTHORIZED.phrase,
+        "content": {"application/json": {"examples": _BEARER_EXAMPLES}},
+    }
+}

@@ -97,12 +97,12 @@ def ensure_database_and_schema(db_url: str) -> None:
 
 
 if __name__ == "__main__":
-    from app.config import settings
+    from app.db_config import DatabaseSettings
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     try:
-        ensure_database_and_schema(settings.db_url)
+        ensure_database_and_schema(DatabaseSettings().db_url)
     except Exception as e:
         logger.error("Failed to ensure database: %s", e)
         sys.exit(1)

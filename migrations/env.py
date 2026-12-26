@@ -1,12 +1,9 @@
-import pkgutil
-from importlib import import_module
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-import app.models
-from app.config import database_connect_args, settings
+from app.db_config import DatabaseSettings, database_connect_args
 from app.models import Base
 from app.models.base import ShanghaiTimestamp
 from migrations.ensure_db import ensure_sync_driver
@@ -16,18 +13,9 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
-db_url = ensure_sync_driver(settings.db_url)
+db_url = ensure_sync_driver(DatabaseSettings().db_url)
 # Escape percent-encoded URL components for ConfigParser interpolation.
 config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
-
-
-def load_module(paths: list, prefix=""):
-    for _, name, _ in pkgutil.walk_packages(paths, prefix):
-        import_module(name)
-
-
-# Import every model so Alembic sees all tables in Base.metadata during autogeneration.
-load_module(app.models.__path__, "app.models.")
 
 
 def run_migrations_offline() -> None:

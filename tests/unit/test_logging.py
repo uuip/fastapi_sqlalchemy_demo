@@ -3,8 +3,7 @@ import os
 import subprocess
 import sys
 
-from app.core.logging import pretty_data, setup_logging
-from app.core.logging_config import LogContentFilter
+from app.core.logging import LogContentFilter, pretty_data, setup_logging
 
 
 def test_setup_logging_preserves_existing_handlers_and_logs_once(caplog):
@@ -28,15 +27,26 @@ def test_pretty_data_formats_structures_and_leaves_text_untouched():
 def _run_logging_example(script: str, level: str | None) -> str:
     env = os.environ | {
         "TZ": "UTC",
-        "DB_URL": "postgresql+psycopg://localhost/unit",
+        "DB_URL": "postgresql+psycopg://unit.invalid/unit",
+        "POOL_SIZE": "10",
+        "MAX_OVERFLOW": "5",
+        "CORS_ORIGINS": '["*"]',
+        "JWT_EXPIRE_DAYS": "30",
+        "OPENAPI_URL": "/openapi.json",
         "SECRET_KEY": "test-secret-key-for-unit-tests-32b",
     }
     if level is None:
         env.pop("LOG_LEVEL", None)
     else:
         env["LOG_LEVEL"] = level
+    # Disable dotenv before the subprocess imports the application.
+    isolated = (
+        "from pydantic_settings import BaseSettings\n"
+        "BaseSettings.settings_customise_sources = lambda cls, init_settings, env_settings, **_: "
+        "(init_settings, env_settings)\n" + script
+    )
     result = subprocess.run(
-        [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=15, check=True
+        [sys.executable, "-c", isolated], env=env, capture_output=True, text=True, timeout=15, check=True
     )
     return result.stdout + result.stderr
 
@@ -46,12 +56,8 @@ def test_application_logging_uses_shanghai_time_and_filters_uvicorn_output():
     script = """
 import logging
 from uvicorn import Config
-from app.core.logging import unify_uvicorn_logging
 
 Config("app.main:app").load()
-unify_uvicorn_logging()
-from app.main import create_app
-create_app(include_admin=False)
 
 logger = logging.getLogger("app.demo")
 record = logger.makeRecord("app.demo", logging.INFO, "demo.py", 17, "hello", (), None)
@@ -60,7 +66,8 @@ logger.handle(record)
 logger.debug("image %s", "data:image/png;base64,abcdefghijk")
 logging.getLogger("uvicorn.error").debug("server started")
 logging.getLogger("uvicorn.access").info(
-    '%s - "%s %s HTTP/%s" %d', "localhost", "GET", "/items?token=example-value&page=1", "1.1", 200
+    '%s - "%s %s HTTP/%s" %d', "localhost", "GET",
+    "/items?token=example-value&PassWord=x&secret_key=hidden&page=1", "1.1", 200
 )
 """
     output = _run_logging_example(script, "debug")
@@ -70,7 +77,7 @@ logging.getLogger("uvicorn.access").info(
     assert "[uvicorn.access:" in output
     assert "[DEBUG] server started" in output
     assert output.count("server started") == 1
-    assert output.count("/items?token=...&page=1") == 1
+    assert output.count("/items?token=...&PassWord=...&secret_key=...&page=1") == 1
     assert "example-value" not in output
     assert "abcdefghijk" not in output
 
@@ -79,10 +86,8 @@ def test_uvicorn_access_logging_can_stay_disabled():
     script = """
 import logging
 from uvicorn import Config
-from app.core.logging import unify_uvicorn_logging
 
 Config("app.main:app", access_log=False).load()
-unify_uvicorn_logging()
 assert not logging.getLogger("uvicorn.access").hasHandlers()
 logging.getLogger("app.demo").info("below threshold")
 logging.getLogger("uvicorn.error").warning("above threshold")
@@ -96,10 +101,8 @@ def test_uvicorn_cli_log_level_is_respected_when_unified():
     script = """
 import logging
 from uvicorn import Config
-from app.core.logging import unify_uvicorn_logging
 
 Config("app.main:app", log_level="debug").load()
-unify_uvicorn_logging()
 logging.getLogger("app.demo").debug("debug via cli")
 logging.getLogger("uvicorn.error").debug("uvicorn debug via cli")
 """
@@ -127,3 +130,45 @@ logging.getLogger("app.demo").info("app still formatted")
     output = _run_logging_example(script, "info")
     assert "[app.demo:" in output
     assert "[INFO] app still formatted" in output
+
+
+def test_uvicorn_unhandled_exception_logs_traceback_once():
+    script = """
+import asyncio
+import socket
+import httpx
+from uvicorn import Config, Server
+
+config = Config("app.main:app")
+config.load()
+from app.main import api
+
+@api.get("/boom")
+async def boom():
+    raise RuntimeError("kaboom")
+
+async def main():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    server = Server(config)
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        async with asyncio.timeout(5):
+            while not server.started:
+                await asyncio.sleep(0.02)
+        async with httpx.AsyncClient(trust_env=False) as client:
+            response = await client.get(f"http://127.0.0.1:{port}/boom", headers={"Origin": "http://example.com"})
+            assert response.status_code == 500
+            assert response.json() == {"code": 500, "msg": "Internal server error", "data": None}
+            assert response.headers["access-control-allow-origin"] == "*"
+    finally:
+        server.should_exit = True
+        await task
+
+asyncio.run(main())
+"""
+    output = _run_logging_example(script, "info")
+    assert output.count("Traceback (most recent call last):") == 1
+    assert output.count("RuntimeError: kaboom") == 1
+    assert output.count("Exception in ASGI application") == 1

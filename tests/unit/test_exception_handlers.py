@@ -156,12 +156,8 @@ async def test_unhandled_exception_response(caplog):
         response = await client.get("/unhandled-error")
 
     assert response.status_code == 500
-    body = response.json()
-    assert body["code"] == 500
-    assert body["msg"] == "Internal server error"
-    records = [record for record in caplog.records if record.getMessage() == "Unhandled error: GET /unhandled-error"]
-    assert len(records) == 1
-    assert records[0].exc_info is not None
+    assert response.json() == {"code": 500, "msg": "Internal server error", "data": None}
+    assert not any(record.name == "app.core.exception_handlers" for record in caplog.records)
 
 
 async def test_streaming_error_after_first_chunk_propagates():

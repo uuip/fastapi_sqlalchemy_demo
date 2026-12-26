@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import create_engine, select
 
 from app.core.password import hash_password_sync, verify_password_sync
-from app.models import User
+from app.models import Book, User
 from migrations.ensure_db import ensure_sync_driver
 
 
@@ -32,7 +32,7 @@ async def test_integration_suite_rejects_the_application_database(async_engine, 
             else:
                 env.pop("TEST_DB_URL", None)
             process = subprocess.run(
-                [sys.executable, "-m", "pytest", "tests/integration/test_app.py", "-o", "addopts=", "-q"],
+                [sys.executable, "-m", "pytest", "tests/integration/test_health.py", "-o", "addopts=", "-q"],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -51,3 +51,30 @@ async def test_integration_suite_rejects_the_application_database(async_engine, 
             engine.dispose()
 
     await asyncio.to_thread(verify)
+
+
+async def test_uncommitted_request_is_rolled_back(authorized_client, db_session, monkeypatch):
+    from app.services import book as book_service
+
+    original = book_service.create_book
+
+    async def omit_commit(session, **fields):
+        async def no_commit():
+            pass
+
+        monkeypatch.setattr(session, "commit", no_commit)
+        return await original(session, **fields)
+
+    monkeypatch.setattr(book_service, "create_book", omit_commit)
+    response = await authorized_client.post("/books", json={"book_no": "not-committed", "title": "example"})
+    assert response.status_code == 201
+    book_id = response.json()["id"]
+    assert await db_session.scalar(select(Book.id).where(Book.id == book_id)) is None
+    assert (await authorized_client.get(f"/books/{book_id}")).status_code == 404
+
+
+async def test_admin_view_uses_the_test_connection(client, db_session, admin_views):
+    async with admin_views.UserAdmin.session_maker() as session:
+        assert session.bind is db_session.bind
+        assert session.autoflush is False
+        assert db_session.autoflush is True

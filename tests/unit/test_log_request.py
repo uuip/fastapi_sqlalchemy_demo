@@ -226,6 +226,14 @@ async def test_log_request_does_not_consume_uploaded_files(client, request_logs)
     assert request_logs.messages == ["POST /upload body (non-JSON)"]
 
 
+@pytest.mark.parametrize("headers", [{}, {"Content-Type": "text/example+json"}])
+async def test_log_request_respects_strict_json_content_type(client, request_logs, headers):
+    response = await client.post("/search", content=b'{"name":"not-for-logs"}', headers=headers)
+
+    assert response.status_code == 422
+    assert request_logs.messages == ["POST /search body (non-JSON)"]
+
+
 @pytest.mark.parametrize("method", ["PUT", "PATCH"])
 async def test_log_request_handles_json_media_types(client, request_logs, method):
     response = await client.request(

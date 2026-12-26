@@ -26,14 +26,14 @@ def test_error_response_can_document_validation_error_details():
         data=[
             {
                 "type": "greater_than_equal",
-                "loc": ["query", "energy"],
+                "loc": ["query", "age"],
                 "msg": "Input should be greater than or equal to 0",
                 "input": -1,
             }
         ],
     )
 
-    assert response.model_dump()["data"][0]["loc"] == ["query", "energy"]
+    assert response.model_dump()["data"][0]["loc"] == ["query", "age"]
 
 
 def test_error_response_schema_can_specialize_data_field():
@@ -79,6 +79,8 @@ def test_error_response_example_code_equals_status_code(status_code, msg):
 
 def test_error_response_examples_path_documents_multiple_runtime_messages():
     examples = BEARER_RESPONSES[401]["content"]["application/json"]["examples"]
+    assert examples["missing_credentials"]["summary"] == "Missing credentials"
+    assert examples["invalid_credentials"]["summary"] == "Invalid credentials"
     assert examples["missing_credentials"]["value"] == {
         "code": 401,
         "msg": "Not authenticated",
@@ -108,11 +110,3 @@ def test_error_response_validates_example_against_model():
 
     with pytest.raises(ValidationError):
         error_response(422, "Invalid", model=ValidationErrorResponse, data=[{"bad": "item"}])
-
-
-def test_error_response_rejects_mixing_examples_with_msg_or_data():
-    with pytest.raises(ValueError, match="examples"):
-        error_response(401, "Conflict", examples={"a": ("A", "msg")})
-
-    with pytest.raises(ValueError, match="examples"):
-        error_response(401, data={"k": "v"}, examples={"a": ("A", "msg")})
