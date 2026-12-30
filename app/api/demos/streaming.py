@@ -2,19 +2,20 @@ import asyncio
 import csv
 import io
 from collections.abc import AsyncIterable
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, Header
+from fastapi.responses import Response, StreamingResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-stream_api = APIRouter(prefix="/stream", tags=["Streaming"])
+from app.schemas.response import DEFAULT_RESPONSES
+
+stream_api = APIRouter(prefix="/stream", tags=["Streaming"], responses=DEFAULT_RESPONSES)
 
 
 # --- Stream JSON Lines ---
-# FastAPI detects AsyncIterable[PydanticModel] return type and auto-serializes
-# each yielded model as a single JSON line.
+# When the return type is AsyncIterable[PydanticModel], FastAPI turns each item into one JSON line.
 
 
 class LogEntry(BaseModel):
@@ -30,14 +31,14 @@ async def stream_json_lines() -> AsyncIterable[LogEntry]:
 
 
 # --- StreamingResponse ---
-# Low-level: manually construct, stream raw strings or bytes.
+# Low-level way: build the response by hand and stream plain text or bytes.
 @stream_api.get(
     "/csv",
     response_class=StreamingResponse,
     responses={200: {"content": {"text/csv": {}}}},
 )
 async def stream_csv():
-    def generate():
+    async def generate():
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerow(["id", "name", "score"])
@@ -57,15 +58,36 @@ async def stream_csv():
 # --- Server-Sent Events (SSE) ---
 
 
+class SSEWithJSONErrors(EventSourceResponse):
+    # FastAPI sets text/event-stream for SSE, but extra responses copy media_type. Set None to keep JSON errors.
+    media_type = None
+
+
 class Progress(BaseModel):
     percent: int
     message: str
 
 
-@stream_api.get("/sse", response_class=EventSourceResponse)
-async def sse_progress(
-    last_event_id: Annotated[int | None, Header()] = None,
-) -> AsyncIterable[ServerSentEvent]:
+LastEventId = Annotated[int, Field(ge=0, le=10)] | Literal["final"] | None
+
+
+async def sse_resume(response: Response, last_event_id: Annotated[LastEventId, Header()] = None) -> LastEventId:
+    if last_event_id == "final":
+        response.status_code = 204
+    return last_event_id
+
+
+type LastEventIdDep = Annotated[LastEventId, Depends(sse_resume)]
+
+
+@stream_api.get(
+    "/sse",
+    response_class=SSEWithJSONErrors,
+    responses={204: {"description": "Stream completed"}},
+)
+async def sse_progress(last_event_id: LastEventIdDep) -> AsyncIterable[ServerSentEvent]:
+    if last_event_id == "final":
+        return
     start = last_event_id + 1 if last_event_id is not None else 1
     yield ServerSentEvent(comment="progress stream starts")
     for i in range(start, 11):

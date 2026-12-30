@@ -1,42 +1,50 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
+description = "FastAPI and async SQLAlchemy examples with PostgreSQL"
 readme = "README.md"
-requires-python = ">=3.13,<4"
+requires-python = ">=3.14,<4"
 dependencies = [
-    "fastapi[standard]>=0.136.1",
-    "itsdangerous>=2.2.0",
-    "pyjwt[crypto]>=2.10.1",
-    "pydantic>=2.13.3",
-    "pydantic-settings>=2.14.0",
-    "loguru>=0.7.3",
-    "rich>=15.0.0",
-    "uvicorn[standard]>=0.46.0",
-    "uvicorn-worker>=0.4.0",
-    "gunicorn>=25.3.0",
-    "sqladmin>=0.25.0",
-    "alembic>=1.18.4",
-    "sqlalchemy[asyncio]>=2.0.48",
-    "asyncpg >=0.31.0",
-    "psycopg[binary,pool]>=3.3.3",
-    "pwdlib[argon2]>=0.3.0",
+    "fastapi>=0.170.6",
+    "python-multipart >=0.0.37",
+    "pyjwt>=2.15.1",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "uvicorn>=0.58.0",
+    "alembic>=1.20.1",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "psycopg[binary]>=3.3.11",
+    "pwdlib[argon2]>=0.4.2",
 ]
 
 [tool.uv]
 package = false
+exclude-dependencies = ["uvloop"]
 
 [tool.pytest.ini_options]
-addopts = "-s"
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "fixture-scope"
 pythonpath = "."
 testpaths = ["tests"]
 
 [dependency-groups]
+dev = ["ruff>=0.17.8"]
+admin = [
+    "sqladmin>=0.34.0",
+    "wtforms>=3.2.2",
+    "itsdangerous>=2.2.0",
+]
+otel = [
+    "opentelemetry-distro>=0.67b2",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.2",
+    "opentelemetry-instrumentation-logging>=0.67b2",
+    "opentelemetry-instrumentation-sqlalchemy>=0.67b2",
+]
 test = [
-    "pytest>=9.0.2",
-    "pytest-asyncio>=1.3.0",
-    "httpx>=0.28.1"
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "httpx>=0.29.0",
+    "pyyaml>=6.0.5",
 ]
 
 [tool.ruff]
@@ -45,11 +53,10 @@ line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "PT"]
 ignore = [
-    "F405",
-    "RUF001", # ambiguous unicode in strings (Chinese punctuation is fine)
-    "RUF002", # ambiguous unicode in docstrings
-    "RUF003", # ambiguous unicode in comments
-    "PT022",  # prefer uniform yield-style fixtures even without teardown
+    "RUF001", # allow Chinese punctuation in strings
+    "RUF002", # allow Chinese punctuation in docstrings
+    "RUF003", # allow Chinese punctuation in comments
+    "PT022", # always use yield-style fixtures even without cleanup
 ]
 
 [tool.black]

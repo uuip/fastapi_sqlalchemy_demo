@@ -1,26 +1,32 @@
 from collections.abc import AsyncIterator
 
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import settings
+from app.db_config import database_connect_args
 
-# async_db_url = urlparse(settings.db_url)._replace(scheme="postgresql+asyncpg").geturl()
-async_db_url = settings.db_url
-async_db: AsyncEngine = create_async_engine(
-    async_db_url,
-    echo=False,
-    pool_size=20,
+engine = create_async_engine(
+    settings.db_url,
+    connect_args=database_connect_args(settings.db_url),
+    pool_size=settings.pool_size,
+    max_overflow=settings.max_overflow,
+    pool_timeout=5,
     pool_pre_ping=True,
     pool_recycle=1800,
 )
-async_session_factory = async_sessionmaker(bind=async_db, expire_on_commit=False)
+session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def async_session() -> AsyncIterator[AsyncSession]:
-    """Yield AsyncSession. Routes own commit; rollback-on-exception is a safety net."""
-    async with async_session_factory() as s:
+    """Give a database session to the current request.
+
+    Services run queries and call ``flush()`` when needed.
+    Routes decide when to call ``commit()``.
+    On error, the transaction rolls back, and the session always closes at the end.
+    """
+    async with session_factory() as session:
         try:
-            yield s
+            yield session
         except Exception:
-            await s.rollback()
+            await session.rollback()
             raise
