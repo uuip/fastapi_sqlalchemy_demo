@@ -1,0 +1,151 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector
+  namespace: honey
+data:
+  # Shared OTTL pattern. Strip the trailing newline so it won't become part of the regex.
+  credentials.pattern: |-
+    (?i)((?:\\b(?:password|token|access_token|refresh_token|secret_key|authorization|api[_-]?key)|[\\w-]*%[0-9a-f]{2}[\\w%-]*)(?:[.\\[\\]][\\w%.\\[\\]-]*)?)[\"']?\\s*[:=]\\s*(?:bearer\\s+|basic\\s+)?(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^&\\s,\"']+)
+  otel-collector.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+
+    processors:
+      filter:
+        log_conditions:
+          # Skip logs below ERROR level, such as FastAPI validation warnings.
+          - log.severity_number < SEVERITY_NUMBER_ERROR
+          # FastAPI already logs unhandled ASGI errors with the request trace, so skip Uvicorn's duplicate.
+          - scope.name == "uvicorn.error" and log.attributes["exception.stacktrace"] != nil and IsMatch(log.body, "^Exception in ASGI application")
+      transform:
+        error_mode: propagate
+        trace_statements:
+          # Do not save the request query string.
+          - delete_key(span.attributes, "url.query")
+          # Keep the SQL error status, but clear database details that may contain raw data.
+          - set(span.status.message, "") where span.attributes["db.system.name"] != nil
+        log_statements:
+          - replace_pattern(log.body, "${file:/conf/credentials.pattern}", "$$1=***") where IsString(log.body)
+          - replace_all_patterns(log.attributes, "value", "${file:/conf/credentials.pattern}", "$$1=***")
+
+    exporters:
+      file/traces:
+        path: otel-traces.log
+        # 3 log streams x (15 backups + 1 active file) x 40 MiB = 1,920 MiB on a 2 GiB volume.
+        rotation: &rotation
+          max_megabytes: 40
+          max_backups: 15
+          max_days: 14
+      file/metrics:
+        path: otel-metrics.log
+        rotation: *rotation
+      file/logs:
+        path: otel-logs.log
+        rotation: *rotation
+
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [transform]
+          exporters: [file/traces]
+        metrics:
+          receivers: [otlp]
+          exporters: [file/metrics]
+        logs:
+          receivers: [otlp]
+          processors: [filter, transform]
+          exporters: [file/logs]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: otel-data
+  namespace: honey
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  namespace: honey
+spec:
+  selector:
+    app: otel-collector
+  ports:
+    - port: 4318
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  namespace: honey
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: otel-collector
+  template:
+    metadata:
+      labels:
+        app: otel-collector
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      # The Collector image has no shell, so copy static busybox for the readiness probe.
+      initContainers:
+        - name: install-probe
+          image: busybox:1.37.0-musl
+          command: [cp, /bin/busybox, /probe/busybox]
+          volumeMounts:
+            - name: probe
+              mountPath: /probe
+      containers:
+        - name: otel-collector
+          image: otel/opentelemetry-collector-contrib:0.167.0
+          args: [--config=/conf/otel-collector.yaml]
+          workingDir: /data
+          readinessProbe:
+            # Each check creates and syncs a temporary file on the shared volume.
+            periodSeconds: 300
+            timeoutSeconds: 3
+            exec:
+              command:
+                - /probe/busybox
+                - sh
+                - -ec
+                - |
+                  /probe/busybox nc -z 127.0.0.1 4318
+                  file=$(/probe/busybox mktemp /data/.otel-ready.XXXXXX)
+                  trap '/probe/busybox rm -f "$file"' EXIT
+                  /probe/busybox dd if=/dev/zero of="$file" bs=1 count=1 conv=fsync
+          volumeMounts:
+            - name: config
+              mountPath: /conf
+            - name: data
+              mountPath: /data
+            - name: probe
+              mountPath: /probe
+              readOnly: true
+      volumes:
+        - name: probe
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: otel-collector
+        - name: data
+          persistentVolumeClaim:
+            claimName: otel-data
