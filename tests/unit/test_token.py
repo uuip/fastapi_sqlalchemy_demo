@@ -1,10 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
+import jwt
 import pytest
 from jwt import PyJWTError
 
-from app.core import token as token_module
-from app.core.token import Token, create_token, decode_token
+from app.core.token import create_token, decode_token
+from app.schemas.auth import Token
 
 
 def test_token_model_defaults():
@@ -13,8 +14,7 @@ def test_token_model_defaults():
     assert t.token_type == "bearer"
 
 
-def test_create_decode_roundtrip(monkeypatch):
-    monkeypatch.setattr(token_module.settings, "secret_key", "test-secret-key-for-unit-tests-32b")
+def test_create_decode_roundtrip():
     data = {"sub": "user123", "role": "admin"}
     tok = create_token(data)
     decoded = decode_token(tok.access_token)
@@ -23,8 +23,7 @@ def test_create_decode_roundtrip(monkeypatch):
     assert "exp" in decoded
 
 
-def test_create_token_with_custom_expiry(monkeypatch):
-    monkeypatch.setattr(token_module.settings, "secret_key", "test-secret-key-for-unit-tests-32b")
+def test_create_token_with_custom_expiry():
     before = datetime.now(UTC)
     tok = create_token({"sub": "u1"}, expires_delta=timedelta(hours=1))
     decoded = decode_token(tok.access_token)
@@ -33,9 +32,18 @@ def test_create_token_with_custom_expiry(monkeypatch):
     assert (expire - before) <= timedelta(minutes=61)
 
 
-def test_create_token_default_expiry(monkeypatch):
-    monkeypatch.setattr(token_module.settings, "secret_key", "test-secret-key-for-unit-tests-32b")
-    monkeypatch.setattr(token_module.settings, "jwt_expire_days", 7)
+def test_create_token_with_zero_expiry(test_settings):
+    before = datetime.now(UTC)
+    tok = create_token({"sub": "u1"}, expires_delta=timedelta(0))
+    decoded = jwt.decode(
+        tok.access_token, test_settings.secret_key, algorithms=["HS256"], options={"verify_exp": False}
+    )
+    expire = datetime.fromtimestamp(decoded["exp"], tz=UTC)
+    assert abs((expire - before).total_seconds()) <= 2
+
+
+def test_create_token_default_expiry(test_settings):
+    test_settings.jwt_expire_days = 7
     before = datetime.now(UTC)
     tok = create_token({"sub": "u1"})
     decoded = decode_token(tok.access_token)
@@ -44,22 +52,20 @@ def test_create_token_default_expiry(monkeypatch):
     assert (expire - before).days <= 7
 
 
-def test_create_token_does_not_mutate_input(monkeypatch):
-    monkeypatch.setattr(token_module.settings, "secret_key", "test-secret-key-for-unit-tests-32b")
+def test_create_token_does_not_mutate_input():
     data = {"sub": "user1"}
     create_token(data)
     assert "exp" not in data
 
 
-def test_decode_invalid_token(monkeypatch):
-    monkeypatch.setattr(token_module.settings, "secret_key", "test-secret-key-for-unit-tests-32b")
+def test_decode_invalid_token():
     with pytest.raises(PyJWTError):
         decode_token("this.is.not.a.valid.jwt")
 
 
-def test_decode_token_with_wrong_secret(monkeypatch):
-    monkeypatch.setattr(token_module.settings, "secret_key", "secret-a" + "-" * 24)
+def test_decode_token_with_wrong_secret(test_settings):
+    test_settings.secret_key = "secret-a" + "-" * 24
     tok = create_token({"sub": "u1"})
-    monkeypatch.setattr(token_module.settings, "secret_key", "secret-b" + "-" * 24)
+    test_settings.secret_key = "secret-b" + "-" * 24
     with pytest.raises(PyJWTError):
         decode_token(tok.access_token)

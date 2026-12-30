@@ -22,15 +22,14 @@ class FakeSession:
         self.rollbacks += 1
 
 
-def _patch_session_factory(monkeypatch: pytest.MonkeyPatch) -> FakeSession:
+@pytest.fixture
+def session(monkeypatch) -> FakeSession:
     session = FakeSession()
-    monkeypatch.setattr(db, "async_session_factory", lambda: session)
+    monkeypatch.setattr(db, "session_factory", lambda: session)
     return session
 
 
-async def test_async_session_does_not_commit_on_successful_scope(monkeypatch: pytest.MonkeyPatch):
-    session = _patch_session_factory(monkeypatch)
-
+async def test_async_session_does_not_commit_on_successful_scope(session):
     dependency = db.async_session()
     yielded = await anext(dependency)
     with pytest.raises(StopAsyncIteration):
@@ -42,9 +41,7 @@ async def test_async_session_does_not_commit_on_successful_scope(monkeypatch: py
     assert session.closed is True
 
 
-async def test_async_session_rolls_back_and_reraises_dependency_exception(monkeypatch: pytest.MonkeyPatch):
-    session = _patch_session_factory(monkeypatch)
-
+async def test_async_session_rolls_back_and_reraises_dependency_exception(session):
     dependency = db.async_session()
     yielded = await anext(dependency)
     with pytest.raises(RuntimeError, match="boom"):

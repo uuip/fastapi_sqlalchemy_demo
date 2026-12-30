@@ -1,4 +1,5 @@
 import json
+from urllib.parse import quote
 
 
 async def test_gzip_middleware_compresses_large_response(client):
@@ -14,7 +15,7 @@ async def test_background_task_endpoint_schedules_email(client, monkeypatch):
     async def fake_send_email(email: str, message: str):
         calls.append((email, message))
 
-    monkeypatch.setattr("app.api.background.simulate_send_email", fake_send_email)
+    monkeypatch.setattr("app.api.demos.background.simulate_send_email", fake_send_email)
 
     rsp = await client.post("/bg/send-email", json={"email": "user@example.com"})
 
@@ -26,16 +27,17 @@ async def test_background_task_endpoint_schedules_email(client, monkeypatch):
 def test_simulate_send_email_is_async_to_avoid_blocking_workers():
     import inspect
 
-    from app.api.background import simulate_send_email
+    from app.api.demos.background import simulate_send_email
 
     assert inspect.iscoroutinefunction(simulate_send_email)
 
 
-async def test_file_download_endpoint_serves_static_sample(client):
-    rsp = await client.get("/files/download/sample.txt")
+async def test_file_download_endpoint_serves_generated_sample(client):
+    rsp = await client.get("/files/download")
 
     assert rsp.status_code == 200
-    assert rsp.headers["content-disposition"] == 'attachment; filename="sample.txt"'
+    assert rsp.headers["content-type"].startswith("text/plain")
+    assert rsp.headers["content-disposition"] == f"attachment; filename*=utf-8''{quote('示例文件.txt')}"
     assert rsp.text.strip()
 
 
@@ -63,3 +65,14 @@ async def test_sse_progress_resumes_from_last_event_id(client):
     assert "id: 9" in rsp.text
     assert "id: 8" not in rsp.text
     assert "event: done" in rsp.text
+
+
+async def test_sse_reconnect_with_the_emitted_final_id_stops_reconnecting(client):
+    ending = await client.get("/stream/sse", headers={"Last-Event-ID": "10"})
+    assert ending.status_code == 200
+    final_id = next(line.removeprefix("id: ") for line in ending.text.splitlines() if line.startswith("id: "))
+
+    response = await client.get("/stream/sse", headers={"Last-Event-ID": final_id})
+
+    assert response.status_code == 204
+    assert response.content == b""

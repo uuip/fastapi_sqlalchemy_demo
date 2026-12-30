@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from fastapi.security import HTTPAuthorizationCredentials
 
-from app.deps import auth as auth_deps
+from app import deps as auth_deps
 
 
 @dataclass

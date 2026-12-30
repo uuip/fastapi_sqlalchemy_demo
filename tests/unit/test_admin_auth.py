@@ -1,10 +1,11 @@
-from dataclasses import dataclass
+from contextlib import nullcontext
+from unittest.mock import AsyncMock, Mock, sentinel
 
 import pytest
+from starlette.datastructures import FormData
 
-from app.admin import views as admin_views
 from app.core.exceptions import ApiException
-from app.core.token import Token
+from app.schemas.auth import Token
 
 
 class RequestStub:
@@ -16,119 +17,85 @@ class RequestStub:
         return self._form_data
 
 
-class SessionFactoryStub:
-    def __init__(self, session):
-        self.session = session
-        self.entered = False
-
-    async def __aenter__(self):
-        self.entered = True
-        return self.session
-
-    async def __aexit__(self, exc_type, exc, traceback):
-        return False
+@pytest.fixture
+def session_factory(admin_views, monkeypatch):
+    factory = Mock(return_value=nullcontext(sentinel.session))
+    monkeypatch.setattr(admin_views.db, "session_factory", factory)
+    return factory
 
 
-@dataclass
-class UserStub:
-    id: int = 1
+@pytest.fixture
+def auth(admin_views):
+    return admin_views.AdminAuth(secret_key="secret")
 
 
-async def test_admin_login_rejects_missing_username_without_opening_session(monkeypatch: pytest.MonkeyPatch):
-    opened_sessions = 0
-
-    def fail_if_opened():
-        nonlocal opened_sessions
-        opened_sessions += 1
-        raise AssertionError("session should not be opened")
-
-    monkeypatch.setattr(admin_views, "async_session_factory", fail_if_opened)
-
-    result = await admin_views.AdminAuth(secret_key="secret").login(RequestStub({"password": "password"}))
-
-    assert result is False
-    assert opened_sessions == 0
+async def test_admin_login_rejects_missing_username_without_opening_session(auth, session_factory):
+    assert await auth.login(RequestStub({"password": "password"})) is False
+    session_factory.assert_not_called()
 
 
-async def test_admin_login_stores_token_when_credentials_are_valid(monkeypatch: pytest.MonkeyPatch):
-    session = object()
-    session_factory = SessionFactoryStub(session)
-    calls = []
+@pytest.mark.parametrize(
+    ("username", "password"),
+    [(object(), "password"), ("alice", object()), ("  ", "password"), ("alice", ""), ("alice", "p" * 129)],
+)
+async def test_admin_login_rejects_invalid_form_values(auth, session_factory, username, password):
+    session_factory.side_effect = AssertionError("Invalid form data must not open a database session")
+    assert await auth.login(RequestStub({"username": username, "password": password})) is False
 
-    async def fake_login_user(db_session, *, username, password):
-        calls.append((db_session, username, password))
-        return Token(access_token="admin-token")
 
-    monkeypatch.setattr(admin_views, "async_session_factory", lambda: session_factory)
-    monkeypatch.setattr(admin_views, "login_user", fake_login_user)
-    request = RequestStub({"username": "alice", "password": "password"})
+def test_user_admin_excludes_password_from_details(admin_views):
+    from app.models import User
 
-    result = await admin_views.AdminAuth(secret_key="secret").login(request)
+    assert User.password in admin_views.UserAdmin.column_details_exclude_list
 
-    assert result is True
+
+def test_user_form_trims_username_and_rejects_negative_age(admin_views):
+    invalid_age_form = admin_views.UserForm(FormData({"username": "  alice  ", "password": "pw", "age": "-1"}))
+    assert invalid_age_form.validate() is False
+    assert set(invalid_age_form.errors) == {"age"}
+    assert invalid_age_form.username.data == "alice"
+
+
+async def test_admin_login_stores_token_when_credentials_are_valid(auth, session_factory, admin_views, monkeypatch):
+    login = AsyncMock(return_value=Token(access_token="admin-token"))
+    monkeypatch.setattr(admin_views, "login_user", login)
+    request = RequestStub({"username": "  alice  ", "password": " password "})
+
+    assert await auth.login(request) is True
     assert request.session == {"token": "admin-token"}
-    assert calls == [(session, "alice", "password")]
-    assert session_factory.entered is True
+    session_factory.assert_called_once_with()
+    login.assert_awaited_once_with(sentinel.session, username="alice", password=" password ")
 
 
-async def test_admin_login_returns_false_when_service_rejects_credentials(monkeypatch: pytest.MonkeyPatch):
-    async def reject_login(*args, **kwargs):
-        raise ApiException("bad credentials")
-
-    monkeypatch.setattr(admin_views, "async_session_factory", lambda: SessionFactoryStub(object()))
-    monkeypatch.setattr(admin_views, "login_user", reject_login)
+async def test_admin_login_returns_false_when_service_rejects_credentials(
+    auth, session_factory, admin_views, monkeypatch
+):
+    login = AsyncMock(side_effect=ApiException("bad credentials"))
+    monkeypatch.setattr(admin_views, "login_user", login)
     request = RequestStub({"username": "alice", "password": "wrong"})
 
-    result = await admin_views.AdminAuth(secret_key="secret").login(request)
-
-    assert result is False
+    assert await auth.login(request) is False
     assert request.session == {}
+    login.assert_awaited_once_with(sentinel.session, username="alice", password="wrong")
 
 
-async def test_admin_authenticate_returns_false_without_token(monkeypatch: pytest.MonkeyPatch):
-    opened_sessions = 0
-
-    def fail_if_opened():
-        nonlocal opened_sessions
-        opened_sessions += 1
-        raise AssertionError("session should not be opened")
-
-    monkeypatch.setattr(admin_views, "async_session_factory", fail_if_opened)
-
-    result = await admin_views.AdminAuth(secret_key="secret").authenticate(RequestStub())
-
-    assert result is False
-    assert opened_sessions == 0
+async def test_admin_authenticate_returns_false_without_token(auth, session_factory):
+    assert await auth.authenticate(RequestStub()) is False
+    session_factory.assert_not_called()
 
 
-async def test_admin_authenticate_returns_true_for_valid_token(monkeypatch: pytest.MonkeyPatch):
-    session = object()
-    session_factory = SessionFactoryStub(session)
-    calls = []
+async def test_admin_authenticate_returns_true_for_valid_token(auth, session_factory, admin_views, monkeypatch):
+    authenticate = AsyncMock(return_value=sentinel.user)
+    monkeypatch.setattr(admin_views, "authenticate_token", authenticate)
 
-    async def fake_authenticate_token(db_session, token):
-        calls.append((db_session, token))
-        return UserStub()
-
-    monkeypatch.setattr(admin_views, "async_session_factory", lambda: session_factory)
-    monkeypatch.setattr(admin_views, "authenticate_token", fake_authenticate_token)
-
-    result = await admin_views.AdminAuth(secret_key="secret").authenticate(
-        RequestStub(session={"token": "admin-token"})
-    )
-
-    assert result is True
-    assert calls == [(session, "admin-token")]
-    assert session_factory.entered is True
+    assert await auth.authenticate(RequestStub(session={"token": "admin-token"})) is True
+    session_factory.assert_called_once_with()
+    authenticate.assert_awaited_once_with(sentinel.session, "admin-token")
 
 
-async def test_admin_authenticate_returns_false_when_token_is_rejected(monkeypatch: pytest.MonkeyPatch):
-    async def reject_token(*args, **kwargs):
-        raise ApiException("bad token")
+async def test_admin_authenticate_returns_false_when_token_is_rejected(auth, session_factory, admin_views, monkeypatch):
+    authenticate = AsyncMock(side_effect=ApiException("bad token"))
+    monkeypatch.setattr(admin_views, "authenticate_token", authenticate)
 
-    monkeypatch.setattr(admin_views, "async_session_factory", lambda: SessionFactoryStub(object()))
-    monkeypatch.setattr(admin_views, "authenticate_token", reject_token)
-
-    result = await admin_views.AdminAuth(secret_key="secret").authenticate(RequestStub(session={"token": "bad"}))
-
-    assert result is False
+    assert await auth.authenticate(RequestStub(session={"token": "bad"})) is False
+    authenticate.assert_awaited_once_with(sentinel.session, "bad")
