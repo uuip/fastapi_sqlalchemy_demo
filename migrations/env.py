@@ -1,48 +1,21 @@
-import pkgutil
-from importlib import import_module
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from app.config import settings
+from app.db_config import DatabaseSettings, database_connect_args
 from app.models import Base
+from app.models.base import ShanghaiTimestamp
 from migrations.ensure_db import ensure_sync_driver
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
-
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
 target_metadata = Base.metadata
-# alembic 使用%插值方法
-db_url = ensure_sync_driver(settings.db_url).replace("%", "%%")
-config.set_main_option("sqlalchemy.url", db_url)
-
-
-def load_module(paths: list, prefix=""):
-    for _, name, _ in pkgutil.walk_packages(paths, prefix):
-        import_module(name)
-
-
-load_module(["app/models"], "app.models.")
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
-
-
-def include_object(object, name, type_, reflected, compare_to):
-    # if type_ == "table":
-    #     if reflected and compare_to is None:
-    #         return False
-    return type_ != "foreign_key_constraint"
+db_url = ensure_sync_driver(DatabaseSettings().db_url)
+# Escape percent-encoded URL components for ConfigParser interpolation.
+config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:
@@ -69,6 +42,14 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def render_item(type_, obj, autogen_context):
+    if type_ == "type" and isinstance(obj, ShanghaiTimestamp):
+        # Keep revisions independent of application-side timezone conversion.
+        autogen_context.imports.add("from sqlalchemy.dialects import postgresql")
+        return f"postgresql.{obj.impl!r}"
+    return False
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode.
 
@@ -80,10 +61,11 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=database_connect_args(db_url),
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata, include_object=include_object)
+        context.configure(connection=connection, target_metadata=target_metadata, render_item=render_item)
 
         with context.begin_transaction():
             context.run_migrations()
