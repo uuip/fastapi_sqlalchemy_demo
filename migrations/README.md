@@ -1,47 +1,30 @@
-## 生成 alembic 目录
+# PostgreSQL 迁移
 
-```shell
-alembic init migrations
+在项目根目录配置 `DB_URL` 即可执行迁移（启动 API 还需 `SECRET_KEY`，参见[启动说明](../README.md)）。当前数据库结构由已提交的迁移脚本定义。
+
+## 初始化与升级
+
+```sh
+uv run python -m migrations.ensure_db
+uv run alembic upgrade head
+uv run alembic current
+uv run alembic check
 ```
 
-## 编辑 env.py
-
-下面是本项目 `migrations/env.py` 中关键片段的对照说明（实际代码以仓库内 `env.py` 为准）。
-
-```python
-# migrations/env.py 关键片段
-import pkgutil
-from importlib import import_module
-
-from app.config import settings
-from app.models import Base
-from migrations.ensure_db import ensure_sync_driver
-
-# autogenerate 需要的元数据
-target_metadata = Base.metadata
-
-# alembic 使用 % 插值，% 需要转义
-db_url = ensure_sync_driver(settings.db_url).replace("%", "%%")
-config.set_main_option("sqlalchemy.url", db_url)
+- [ensure_db](ensure_db.py) 会连接 `postgres` 维护库检查目标库是否存在，缺库时需具备建库权限；若目标库和 schema 均已存在，可跳过这一步。
+- 默认使用连接的默认 schema。如需指定，在连接串末尾加上 `?options=-c%20search_path%3Dteam`（仅支持单个未加引号的普通标识符，`team,public` 这类列表会在建表前被拒绝；首次自动创建 schema 需相应权限）。
+- 迁移 `1bce9db6e1e5` 将 `user.age`（原 `energy`）从 `BIGINT` 改为 `INTEGER`。若存量数据超出 `-2147483648`～`2147483647` 范围，迁移会失败并回滚。
+- `upgrade head` 负责建表或升级表结构，`check` 用于校验模型差异（含外键）。迁移完成后，可运行 `uv run python -m tests.adduser` 创建示例账号（需配置 `SECRET_KEY`）。
 
 
-def load_module(paths: list, prefix=""):
-    # 模型分散在 app/models 子模块时，需要逐个 import 触发注册到 Base.metadata
-    for module_finder, name, ispkg in pkgutil.walk_packages(paths, prefix):
-        import_module(name)
+## 修改模型
 
+先确认开发库已升级到最新版本，再改动模型。新增模型须在 [app/models/__init__.py](../app/models/__init__.py) 中显式导入，否则 Alembic 无法识别新表。生成迁移脚本后，务必核对升级与回退逻辑：
 
-load_module(["app/models"], "app.models.")
+```sh
+uv run alembic revision --autogenerate -m "describe the model change"
+uv run alembic upgrade head
+uv run alembic check
 ```
 
-## 生成模型变动
-
-```shell
-alembic revision --autogenerate
-```
-
-## 应用
-
-```shell
-alembic upgrade head
-```
+[迁移环境](env.py) 会加载全部模型并使用同步 `psycopg` 驱动。应用、迁移及集成测试均以 PostgreSQL 为准；独立建库工具中的 MySQL 分支需额外安装 PyMySQL，[多语句笔记](mysql-sqlalchemy-multistatement-notes.md)仅供参考。
