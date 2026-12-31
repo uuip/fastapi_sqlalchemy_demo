@@ -151,15 +151,22 @@ DB_URL='postgresql+psycopg://postgres:postgres@host.docker.internal:5432/project
 
 ### Kubernetes
 
-使用自带清单部署时，**只需在 `backend-secret` 中配置 `DB_URL` 和 `SECRET_KEY`**。部署前需准备好 `honey` 命名空间、已迁移的数据库和支持动态供给的默认 StorageClass，并将 [k8s/deployment.yaml](k8s/deployment.yaml) 中的镜像替换为实际版本。
+准备好 `honey` 命名空间和支持动态供给的默认 StorageClass，在该命名空间的 `backend-secret` 中配置 `DB_URL` 和 `SECRET_KEY`。如使用本地密钥清单，先执行 `kubectl apply -f k8s/secret.yaml`。将 [迁移 Job](k8s/migration.yaml) 和 [后端 Deployment](k8s/deployment.yaml) 的镜像替换为同一固定版本。
+
+每次部署先运行迁移 Job，成功后再更新后端。Job 只读取 `DB_URL`，需要能连接 PostgreSQL 的 `postgres` 维护库，缺少目标库或 schema 时还需相应的[创建权限](migrations/README.md)。
 
 从旧版本升级时，请确认底层 StorageClass 支持将 `otel-data` PVC 从 1 GiB 扩容至 2 GiB；若不支持在线扩容，请先迁移数据到新卷再切换，避免直接删卷导致历史记录丢失。
 
 ```sh
-kubectl apply -f k8s/
-kubectl -n honey rollout status deployment/otel-collector --timeout=120s
+kubectl create -f k8s/migration.yaml &&
+kubectl -n honey wait --for=condition=complete job/backend-migration --timeout=300s &&
+kubectl delete -f k8s/migration.yaml &&
+kubectl apply -f k8s/otel-collector.yaml -f k8s/service.yaml -f k8s/deployment.yaml &&
+kubectl -n honey rollout status deployment/otel-collector --timeout=360s &&
 kubectl -n honey rollout status deployment/backend --timeout=120s
 ```
+
+迁移失败或等待超时时，执行 `kubectl -n honey describe job/backend-migration` 和 `kubectl -n honey logs job/backend-migration` 排查。确认 Job 已结束并解决问题后，执行 `kubectl delete -f k8s/migration.yaml` 再重新部署。
 
 OpenTelemetry 仅在 Kubernetes 环境启用，数据由 [k8s/otel-collector.yaml](k8s/otel-collector.yaml) 写入 `otel-data` PVC 的 `/data` 目录（修改配置后需执行 `kubectl -n honey rollout restart deployment/otel-collector` 生效）：
 

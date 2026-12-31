@@ -35,6 +35,24 @@ def test_kubernetes_readiness_probe_uses_health():
     assert probe["port"] == container["ports"][0]["containerPort"] == 8000
 
 
+def test_kubernetes_migration_uses_backend_image_and_database():
+    root = Path(__file__).resolve().parents[2] / "k8s"
+    backend = yaml.safe_load((root / "deployment.yaml").read_text(encoding="utf-8"))
+    job = yaml.safe_load((root / "migration.yaml").read_text(encoding="utf-8"))
+    assert job["apiVersion"] == "batch/v1"
+    assert job["kind"] == "Job"
+    assert job["metadata"]["name"] == "backend-migration"
+    assert job["metadata"]["namespace"] == backend["metadata"]["namespace"]
+    assert job["spec"]["backoffLimit"] == 0
+    pod = job["spec"]["template"]["spec"]
+    assert pod["restartPolicy"] == "Never"
+    (migration,) = pod["containers"]
+    api = backend["spec"]["template"]["spec"]["containers"][0]
+    assert migration["image"] == api["image"]
+    assert migration["env"] == [next(var for var in api["env"] if var["name"] == "DB_URL")]
+    assert migration["command"] == ["sh", "-c", "python -m migrations.ensure_db && alembic upgrade head"]
+
+
 def test_only_kubernetes_enables_telemetry():
     root = Path(__file__).resolve().parents[2]
     assert "OTEL_" not in (root / ".env.example").read_text(encoding="utf-8")
