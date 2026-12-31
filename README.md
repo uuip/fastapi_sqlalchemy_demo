@@ -120,7 +120,7 @@ curl -fsS "$base/stream/csv" | head -n 3
 
 ## 测试
 
-- **单元测试**：不依赖 `.env` 和数据库，可直接运行。
+- **单元测试**：不依赖 `.env` 和数据库。部署测试使用 Helm 3.19 在本地渲染 Chart，无需集群。
 - **集成测试**：需显式设置 `TEST_DB_URL`，指向独立、可随时清空的 PostgreSQL 测试库（库名不能与 `DB_URL` 相同）。
 
 ```sh
@@ -149,26 +149,65 @@ Compose 使用外部 PostgreSQL，启动时自动执行迁移再拉起 API。除
 DB_URL='postgresql+psycopg://postgres:postgres@host.docker.internal:5432/project' docker compose up --build
 ```
 
-### Kubernetes
+### Kubernetes 开发（DevSpace）
 
-准备好 `honey` 命名空间和支持动态供给的默认 StorageClass，在该命名空间的 `backend-secret` 中配置 `DB_URL` 和 `SECRET_KEY`。如使用本地密钥清单，先执行 `kubectl apply -f k8s/secret.yaml`。将 [迁移 Job](k8s/migration.yaml) 和 [后端 Deployment](k8s/deployment.yaml) 的镜像替换为同一固定版本。
+[devspace.yaml](devspace.yaml) 复用 [Helm Chart](deploy/chart/)，迁移 Job 与单副本后端使用同一镜像。修改代码后手动重新部署，不启用文件同步和热重载。
 
-每次部署先运行迁移 Job，成功后再更新后端。Job 只读取 `DB_URL`，需要能连接 PostgreSQL 的 `postgres` 维护库，缺少目标库或 schema 时还需相应的[创建权限](migrations/README.md)。
-
-从旧版本升级时，请确认底层 StorageClass 支持将 `otel-data` PVC 从 1 GiB 扩容至 2 GiB；若不支持在线扩容，请先迁移数据到新卷再切换，避免直接删卷导致历史记录丢失。
+开发机需安装 DevSpace 6、Docker CLI、Helm 3 和 kubectl。目标命名空间需有指向开发库的 `backend-secret`（`DB_URL`、`SECRET_KEY`），集群需有默认 StorageClass 和可用的 NodePort 30080。将下列示例替换为实际上下文、命名空间和可推送的仓库路径，确保节点有拉取权限。
 
 ```sh
-kubectl create -f k8s/migration.yaml &&
-kubectl -n honey wait --for=condition=complete job/backend-migration --timeout=300s &&
-kubectl delete -f k8s/migration.yaml &&
-kubectl apply -f k8s/otel-collector.yaml -f k8s/service.yaml -f k8s/deployment.yaml &&
-kubectl -n honey rollout status deployment/otel-collector --timeout=360s &&
-kubectl -n honey rollout status deployment/backend --timeout=120s
+export DEV_NAMESPACE=honey
+export DEV_REGISTRY=harbor.example.local/dev
+docker login harbor.example.local
 ```
 
-迁移失败或等待超时时，执行 `kubectl -n honey describe job/backend-migration` 和 `kubectl -n honey logs job/backend-migration` 排查。确认 Job 已结束并解决问题后，执行 `kubectl delete -f k8s/migration.yaml` 再重新部署。
+两种方式默认使用 kubectl 当前上下文。指定 `--kube-context=dev-27` 只对本次命令生效，不修改当前上下文。可用 `kubectl config get-contexts` 查看可用名称。
 
-OpenTelemetry 仅在 Kubernetes 环境启用，数据由 [k8s/otel-collector.yaml](k8s/otel-collector.yaml) 写入 `otel-data` PVC 的 `/data` 目录（修改配置后需执行 `kubectl -n honey rollout restart deployment/otel-collector` 生效）：
+`DEV_DOCKER_HUB` 默认为 `docker.io`，可用 `export DEV_DOCKER_HUB=docker.m.daocloud.io` 更换镜像源。两种方式都用它拉取 Collector 和 BusyBox。仅 `amd64` 模式还用它拉取 BuildKit 和 Dockerfile 解析器。
+
+#### 目标为 x64（Linux AMD64）
+
+本机需安装 Docker Buildx，ARM64 开发机也可使用。DevSpace 在构建前将选定的上下文写入临时配置，Buildx 和 Helm 使用同一集群。构建、迁移和后端都在该集群的 AMD64 节点上运行。以下命令任选一条。
+
+```sh
+# 使用指定集群
+devspace deploy -p amd64 --kube-context=dev-27 -n "$DEV_NAMESPACE"
+
+# 使用当前集群
+devspace deploy -p amd64 -n "$DEV_NAMESPACE"
+```
+
+集群须允许创建非 root BuildKit 并访问 [Dockerfile](Dockerfile) 中的镜像源和 PyPI。`amd64` 构建推送镜像时默认允许 HTTP，请使用可信开发仓库。
+
+#### 本地 Docker 构建（默认）
+
+本机 Docker 服务端与目标节点同架构时可省略 `-p amd64`。使用自定义 Docker 上下文且 DevSpace 找不到套接字时，先执行 `export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')`。
+
+```sh
+devspace deploy -n "$DEV_NAMESPACE"
+```
+
+两种方式均可将 `deploy` 换成 `dev`，部署后转发 [localhost:8000](http://localhost:8000/health) 并显示后端日志。按 Ctrl+C 结束转发，保留集群中的服务。
+
+### Kubernetes 离线部署
+
+开发侧维护 [Helm Chart](deploy/chart/)，现场只保留一份覆盖配置。联网构建机需要 Bash、Docker 28+、Helm 3.19、yq v4（Mike Farah）、sha256sum 和 tar。使用与目标节点架构一致的 Docker 主机打包。
+
+```sh
+./deploy/package.sh 0.1.0
+```
+
+省略版本时使用 [Chart.yaml](deploy/chart/Chart.yaml) 的 `version`。发布时为每次构建指定新的版本号，同时用于 Chart 和后端镜像。脚本从渲染结果提取应用、迁移和初始化容器镜像，生成 `dist/fastapi-demo-<版本>-linux-<架构>.tar.gz`。
+
+离线现场按[安装说明](deploy/README.md)准备内网仓库、`honey` 命名空间、存储和 `backend-secret`。首次安装参考 [values.example.yaml](deploy/values.example.yaml) 填写仓库地址和现场覆盖项。安装与升级都在新包的解压目录中执行。
+
+```sh
+./install.sh -f /etc/fastapi-demo/values.yaml
+```
+
+Helm 在安装和升级前执行[迁移 Job](deploy/chart/templates/migration.yaml)。Job 只读取 `DB_URL`，成功后自动删除，失败时保留日志并阻止后端更新。数据库权限与 schema 限制见[迁移说明](migrations/README.md)。
+
+OpenTelemetry 仅在 Kubernetes 环境启用，[Collector](deploy/chart/templates/otel-collector.yaml) 将数据写入 `otel-data` PVC 的 `/data` 目录。Chart 内的采集配置变更会触发 Collector 重建。
 
 - `otel-traces.log`：入站请求链路、数据库连接与 SQL 耗时（上游标记不采样时，仅计入指标、不写链路）。
 - `otel-metrics.log`：请求次数与耗时分布指标。
@@ -178,7 +217,7 @@ OpenTelemetry 仅在 Kubernetes 环境启用，数据由 [k8s/otel-collector.yam
 
 #### OpenTelemetry 环境变量（通常无需修改）
 
-以下变量已在 [k8s/deployment.yaml](k8s/deployment.yaml) 中预置，无需写入本地 `.env` 或 `backend-secret`：
+以下变量已在 [Deployment](deploy/chart/templates/deployment.yaml) 中预置，无需写入本地 `.env` 或 `backend-secret`：
 
 | 分组 | 环境变量 | 当前值 | 说明 |
 |---|---|---|---|

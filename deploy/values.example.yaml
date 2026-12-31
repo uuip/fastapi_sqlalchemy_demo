@@ -1,0 +1,12 @@
+registry: harbor.example.local/demo
+
+# Uncomment only the settings that differ from the release defaults.
+# replicaCount: 6
+# existingSecret: backend-secret
+# service:
+#   nodePort: 30081
+# env:
+#   POOL_SIZE: "20"
+#   LOG_LEVEL: "INFO"
+# otel:
+#   storageSize: 4Gi

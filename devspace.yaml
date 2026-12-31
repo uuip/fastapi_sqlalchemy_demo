@@ -1,0 +1,82 @@
+version: v2beta1
+name: fastapi-demo
+
+vars:
+  DEV_REGISTRY:
+    question: Development registry and project (e.g. harbor.example.local/dev)
+  DEV_DOCKER_HUB:
+    source: env
+    default: docker.io
+
+localRegistry:
+  enabled: false
+
+images:
+  backend:
+    image: ${DEV_REGISTRY}/fastapi-demo
+    createPullSecret: false
+    docker:
+      useCli: true
+      disableFallback: true
+
+deployments:
+  fastapi-demo:
+    helm:
+      chart:
+        name: ./deploy/chart
+      values:
+        registry: ${DEV_DOCKER_HUB}
+        backendImage: ${runtime.images.backend.image}:${runtime.images.backend.tag}
+        replicaCount: 1
+      upgradeArgs: [ "--wait", "--timeout", "10m" ]
+
+dev:
+  backend:
+    labelSelector:
+      app: backend
+    ports:
+      - port: "8000:8000"
+    logs:
+      enabled: true
+
+profiles:
+  - name: amd64
+    merge:
+      vars:
+        DOCKER_CONFIG:
+          source: env
+          default: ${DEVSPACE_USER_HOME}/.docker
+      hooks:
+        - events: [ "before:build" ]
+          command: mkdir -p "$DEVSPACE_TMPDIR/.kube"
+        - events: [ "before:build" ]
+          command: kubectl config view --context "$DEVSPACE_CONTEXT" --minify --flatten --raw > "$DEVSPACE_TMPDIR/.kube/config"
+      deployments:
+        fastapi-demo:
+          helm:
+            values:
+              backendNodeSelector:
+                kubernetes.io/arch: amd64
+      images:
+        backend:
+          docker: null
+          buildArgs:
+            BUILDKIT_SYNTAX: ${DEV_DOCKER_HUB}/docker/dockerfile:1
+          buildKit:
+            # Buildx persists KUBECONFIG paths. Keep Docker settings outside the temporary home.
+            command:
+              - env
+              - -u
+              - KUBECONFIG
+              - HOME=${DEVSPACE_TMPDIR}
+              - DOCKER_CONFIG=${DOCKER_CONFIG}
+              - docker
+              - buildx
+            inCluster:
+              name: fastapi-demo-${devspace.namespace}-buildkit
+              nodeSelector: kubernetes.io/arch=amd64
+              rootless: true
+              image: ${DEV_DOCKER_HUB}/moby/buildkit:buildx-stable-1-rootless
+            args:
+              - --platform=linux/amd64
+              - --output=type=image,registry.insecure=true

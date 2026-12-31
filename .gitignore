@@ -9,7 +9,8 @@ __pycache__/
 
 # 本地配置、密钥与日志
 .env
-k8s/secret.yaml
+.devspace/
+dist/
 *.log
 
 # 系统与编辑器

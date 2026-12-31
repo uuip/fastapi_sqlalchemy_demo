@@ -1,8 +1,9 @@
+{{- define "fastapi-demo.collectorConfig" -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: otel-collector
-  namespace: honey
+  namespace: {{ .Release.Namespace }}
 data:
   # Shared OTTL pattern. Strip the trailing newline so it won't become part of the regex.
   credentials.pattern: |-
@@ -60,23 +61,25 @@ data:
           receivers: [otlp]
           processors: [filter, transform]
           exporters: [file/logs]
+{{- end }}
+{{ include "fastapi-demo.collectorConfig" . }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: otel-data
-  namespace: honey
+  namespace: {{ .Release.Namespace }}
 spec:
   accessModes: [ReadWriteOnce]
   resources:
     requests:
-      storage: 2Gi
+      storage: {{ .Values.otel.storageSize }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: otel-collector
-  namespace: honey
+  namespace: {{ .Release.Namespace }}
 spec:
   selector:
     app: otel-collector
@@ -87,7 +90,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: otel-collector
-  namespace: honey
+  namespace: {{ .Release.Namespace }}
 spec:
   replicas: 1
   strategy:
@@ -97,6 +100,8 @@ spec:
       app: otel-collector
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include "fastapi-demo.collectorConfig" . | sha256sum | quote }}
       labels:
         app: otel-collector
     spec:
@@ -108,14 +113,16 @@ spec:
       # The Collector image has no shell, so copy static busybox for the readiness probe.
       initContainers:
         - name: install-probe
-          image: busybox:1.37.0-musl
+          image: "{{ include "fastapi-demo.registry" . }}busybox:1.37.0-musl"
+          imagePullPolicy: IfNotPresent
           command: [cp, /bin/busybox, /probe/busybox]
           volumeMounts:
             - name: probe
               mountPath: /probe
       containers:
         - name: otel-collector
-          image: otel/opentelemetry-collector-contrib:0.167.0
+          image: "{{ include "fastapi-demo.registry" . }}otel/opentelemetry-collector-contrib:0.167.0"
+          imagePullPolicy: IfNotPresent
           args: [--config=/conf/otel-collector.yaml]
           workingDir: /data
           readinessProbe:

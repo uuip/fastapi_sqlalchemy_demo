@@ -2,11 +2,11 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: backend
-  namespace: honey
+  namespace: {{ .Release.Namespace }}
   labels:
     app: backend
 spec:
-  replicas: 4
+  replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
       app: backend
@@ -15,9 +15,14 @@ spec:
       labels:
         app: backend
     spec:
+      {{- with .Values.backendNodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: backend
-          image: fastapi_demo:latest # Replace with your real image; use a fixed tag in production
+          image: {{ include "fastapi-demo.image" . | quote }}
+          imagePullPolicy: IfNotPresent
           command: ["opentelemetry-instrument", "uvicorn", "app.main:app"]
           args:
             - "--host"
@@ -36,17 +41,20 @@ spec:
             timeoutSeconds: 2
             failureThreshold: 3
           env:
-            # Required for every deploy. Set both keys in backend-secret.
             - name: DB_URL
               valueFrom:
                 secretKeyRef:
-                  name: backend-secret
+                  name: {{ .Values.existingSecret | quote }}
                   key: DB_URL
             - name: SECRET_KEY
               valueFrom:
                 secretKeyRef:
-                  name: backend-secret
+                  name: {{ .Values.existingSecret | quote }}
                   key: SECRET_KEY
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name | quote }}
+              value: {{ $value | quote }}
+            {{- end }}
 
             # OpenTelemetry service name and target URL. Keep these defaults for the included setup.
             - name: OTEL_SERVICE_NAME
