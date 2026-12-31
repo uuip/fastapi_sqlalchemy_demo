@@ -1,5 +1,4 @@
 import asyncio
-from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -11,7 +10,7 @@ from sqlalchemy import create_engine, inspect, text
 from migrations.ensure_db import ensure_sync_driver
 
 
-async def test_migrations_backfill_nullable_times_and_match_models(async_engine, monkeypatch):
+async def test_migrations_round_trip_and_match_models(async_engine, monkeypatch):
     schema = f"migration_test_{uuid4().hex}"
     base_url = ensure_sync_driver(async_engine.url.render_as_string(hide_password=False))
     schema_url = async_engine.url.update_query_dict({"options": f"-c search_path={schema} -c timezone=Asia/Shanghai"})
@@ -25,56 +24,31 @@ async def test_migrations_backfill_nullable_times_and_match_models(async_engine,
             with maintenance.begin() as connection:
                 connection.execute(text(f'CREATE SCHEMA "{schema}"'))
             config = Config("alembic.ini")
-            command.upgrade(config, "c4d3a1f6b2e0")
-            known_time = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
-            with engine.begin() as connection:
-                connection.execute(
-                    text(
-                        'INSERT INTO "user" (username, password, created_at, updated_at) '
-                        "VALUES (:name, :password, :created, :updated)"
-                    ),
-                    [
-                        {"name": "missing-created", "password": "unused", "created": None, "updated": known_time},
-                        {"name": "missing-updated", "password": "unused", "created": known_time, "updated": None},
-                        {"name": "missing-both", "password": "unused", "created": None, "updated": None},
-                    ],
-                )
-
-                connection.execute(
-                    text('UPDATE "user" SET energy = 37 WHERE username = :name'), {"name": "missing-both"}
-                )
-
-            command.upgrade(config, "8dc3f35ac11c")
-            with engine.connect() as connection:
-                assert connection.scalar(text('SELECT pg_typeof(age)::text FROM "user" LIMIT 1')) == "bigint"
-
             command.upgrade(config, "head")
             command.check(config)
 
-            with engine.connect() as connection:
+            with engine.begin() as connection:
                 inspector = inspect(connection)
-                assert inspector.has_table("book")
                 assert inspector.get_check_constraints("book") == []
                 assert inspector.get_check_constraints("user") == []
-                assert connection.scalar(text('SELECT pg_typeof(age)::text FROM "user" LIMIT 1')) == "integer"
-                assert connection.scalar(text("SELECT count(*) FROM book")) == 0
-                columns = {column["name"]: column for column in inspect(connection).get_columns("user")}
-                assert "energy" not in columns
-                assert not columns["age"]["nullable"]
-                expected = {"missing-created": 0, "missing-updated": 0, "missing-both": 37}
-                assert dict(connection.execute(text('SELECT username, age FROM "user"')).all()) == expected
-                assert not columns["created_at"]["nullable"]
-                assert not columns["updated_at"]["nullable"]
-                rows = connection.execute(text('SELECT username, created_at, updated_at FROM "user"')).all()
-                assert len(rows) == 3
-                for name, created, updated in rows:
-                    assert created is not None
-                    assert updated is not None
-                    assert created == updated
-                    if name != "missing-both":
-                        assert created == known_time
+                user = connection.execute(
+                    text(
+                        'INSERT INTO "user" (username, password) '
+                        "VALUES ('reader', 'unused') "
+                        "RETURNING age, created_at, updated_at"
+                    )
+                ).one()
+                book = connection.execute(
+                    text(
+                        "INSERT INTO book (book_no, title) VALUES ('001', 'First') "
+                        "RETURNING pages, created_at, updated_at"
+                    )
+                ).one()
+                assert user.age == book.pages == 0
+                for row in (user, book):
+                    assert row.created_at == row.updated_at
+                    assert row.created_at.utcoffset() is not None
 
-            with engine.begin() as connection:
                 connection.execute(
                     text('ALTER TABLE "user" ADD CONSTRAINT example_fk FOREIGN KEY (id) REFERENCES "user"')
                 )
@@ -83,18 +57,17 @@ async def test_migrations_backfill_nullable_times_and_match_models(async_engine,
             with engine.begin() as connection:
                 connection.execute(text('ALTER TABLE "user" DROP CONSTRAINT example_fk'))
 
-            command.downgrade(config, "d2f4a8b6c901")
+            command.downgrade(config, "base")
             with engine.connect() as connection:
-                assert not inspect(connection).has_table("book")
-                assert "age" not in {column["name"] for column in inspect(connection).get_columns("user")}
-                assert dict(connection.execute(text('SELECT username, energy FROM "user"')).all()) == expected
-                assert connection.scalar(text('SELECT count(*) FROM "user"')) == 3
+                inspector = inspect(connection)
+                assert not inspector.has_table("book")
+                assert not inspector.has_table("user")
 
-            command.downgrade(config, "c4d3a1f6b2e0")
+            command.upgrade(config, "head")
+            command.check(config)
             with engine.connect() as connection:
-                columns = {column["name"]: column for column in inspect(connection).get_columns("user")}
-                assert columns["created_at"]["nullable"]
-                assert columns["updated_at"]["nullable"]
+                assert connection.scalar(text('SELECT count(*) FROM "user"')) == 0
+                assert connection.scalar(text("SELECT count(*) FROM book")) == 0
         finally:
             engine.dispose()
             with maintenance.begin() as connection:

@@ -13,7 +13,6 @@ uv run alembic check
 
 - [ensure_db](ensure_db.py) 会连接 `postgres` 维护库检查目标库是否存在，缺库时需具备建库权限；若目标库和 schema 均已存在，可跳过这一步。
 - 默认使用连接的默认 schema。如需指定，在连接串末尾加上 `?options=-c%20search_path%3Dteam`（仅支持单个未加引号的普通标识符，`team,public` 这类列表会在建表前被拒绝；首次自动创建 schema 需相应权限）。
-- 迁移 `1bce9db6e1e5` 将 `user.age`（原 `energy`）从 `BIGINT` 改为 `INTEGER`。若存量数据超出 `-2147483648`～`2147483647` 范围，迁移会失败并回滚。
 - `upgrade head` 负责建表或升级表结构，`check` 用于校验模型差异（含外键）。迁移完成后，可运行 `uv run python -m tests.adduser` 创建示例账号（需配置 `SECRET_KEY`）。
 
 
