@@ -1,0 +1,6 @@
+apiVersion: v2
+name: backend
+description: FastAPI SQLAlchemy backend API and Alembic schema migration hook
+type: application
+version: 0.2.0
+appVersion: "0.2.0"

@@ -50,14 +50,13 @@ def isolate_database(async_engine, monkeypatch, test_settings):
 
 @pytest.fixture
 async def db_session(async_engine, monkeypatch):
-    async with async_engine.connect() as connection, connection.begin() as transaction:
+    # Every session (test, requests, admin) shares this connection; closing it rolls back the outer transaction.
+    async with async_engine.connect() as connection:
+        await connection.begin()
         factory = async_sessionmaker(connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
         monkeypatch.setattr(db, "session_factory", factory)
-        try:
-            async with factory() as session:
-                yield session
-        finally:
-            await transaction.rollback()
+        async with factory() as session:
+            yield session
 
 
 @pytest.fixture

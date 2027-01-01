@@ -1,0 +1,19 @@
+image: ""
+replicaCount: 4
+existingSecret: backend-secret
+# Keep default dbSecret.name in sync with deps.yaml.gotmpl (fullnameOverride) and install.sh (cluster).
+dbSecret:
+  name: demo-pg-app
+  key: uri
+otelEndpoint: http://otel-collector:4318
+service:
+  type: ClusterIP
+nodeSelector: {}
+env: {}
+resources:
+  requests:
+    cpu: "250m"
+    memory: "512Mi"
+  limits:
+    cpu: "1000m"
+    memory: "2Gi"

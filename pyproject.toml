@@ -5,11 +5,11 @@ description = "FastAPI and async SQLAlchemy examples with PostgreSQL"
 readme = "README.md"
 requires-python = ">=3.14,<4"
 dependencies = [
-    "fastapi>=0.170.6",
+    "fastapi>=0.170.9",
     "python-multipart >=0.0.37",
     "pyjwt>=2.15.1",
     "pydantic>=2.14.4",
-    "pydantic-settings>=2.16.4",
+    "pydantic-settings>=2.17.0",
     "uvicorn>=0.58.0",
     "alembic>=1.20.1",
     "sqlalchemy[asyncio]>=2.1.10",

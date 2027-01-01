@@ -1,0 +1,71 @@
+{{- define "otel.collectorConfig" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector
+  namespace: {{ .Release.Namespace | quote }}
+data:
+  # Shared OTTL pattern. Strip the trailing newline so it won't become part of the regex.
+  credentials.pattern: |-
+    (?i)((?:\\b(?:password|token|access_token|refresh_token|secret_key|authorization|api[_-]?key)|[\\w-]*%[0-9a-f]{2}[\\w%-]*)(?:[.\\[\\]][\\w%.\\[\\]-]*)?)[\"']?\\s*[:=]\\s*(?:bearer\\s+|basic\\s+)?(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[^&\\s,\"']+)
+  otel-collector.yaml: |
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+
+    processors:
+      filter:
+        log_conditions:
+          # Skip logs below ERROR level, such as FastAPI validation warnings.
+          - log.severity_number < SEVERITY_NUMBER_ERROR
+          # FastAPI already logs unhandled ASGI errors with the request trace, so skip Uvicorn's duplicate.
+          - scope.name == "uvicorn.error" and log.attributes["exception.stacktrace"] != nil and IsMatch(log.body, "^Exception in ASGI application")
+      transform:
+        error_mode: propagate
+        trace_statements:
+          # Do not save the request query string.
+          - delete_key(span.attributes, "url.query")
+          # Keep the SQL error status, but clear database details that may contain raw data.
+          - set(span.status.message, "") where span.attributes["db.system.name"] != nil
+        log_statements:
+          - delete_matching_keys(log.attributes, "(?i)(^|[.\\[\\]])(password|token|access_token|refresh_token|secret_key|authorization|(?:x-)?api[_-]?key)($|[.\\[\\]])")
+          - replace_pattern(log.body, "${file:/conf/credentials.pattern}", "$$1=***") where IsString(log.body)
+          - replace_all_patterns(log.attributes, "value", "${file:/conf/credentials.pattern}", "$$1=***")
+
+    exporters:
+      file/traces:
+        path: otel-traces.log
+        # 3 log streams x (15 backups + 1 active file) x 40 MiB = 1,920 MiB.
+        rotation: &rotation
+          max_megabytes: 40
+          max_backups: 15
+          max_days: 14
+      file/metrics:
+        path: otel-metrics.log
+        rotation: *rotation
+      file/logs:
+        path: otel-logs.log
+        rotation: *rotation
+
+    service:
+      extensions: [health_check]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [transform]
+          exporters: [file/traces]
+        metrics:
+          receivers: [otlp]
+          exporters: [file/metrics]
+        logs:
+          receivers: [otlp]
+          processors: [filter, transform]
+          exporters: [file/logs]
+{{- end }}
+{{ include "otel.collectorConfig" . }}

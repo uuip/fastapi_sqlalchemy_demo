@@ -1,0 +1,68 @@
+values:
+  - postgresql:
+      operatorNamespace: cnpg-system
+      instances: 3
+      antiAffinityType: required
+      storageSize: 10Gi
+      storageClass: ""
+      database: demo
+      owner: demo
+      resources: {}
+  - release.yaml
+---
+{{- $registry := .Values.registry }}
+{{- $ns := .Values.namespace }}
+{{- $pg := .Values.postgresql }}
+{{- $images := .Values.release.images }}
+{{- $cnpgImg := $images.cnpg }}
+{{- $pgImg := $images.postgresql }}
+{{- $otelImg := $images.otel }}
+
+helmDefaults:
+  createNamespace: true
+  wait: true
+  timeout: 600
+
+releases:
+  - name: cnpg-operator
+    namespace: {{ $pg.operatorNamespace | quote }}
+    chart: ./charts/cloudnative-pg.tgz
+    values:
+      - image:
+          repository: {{ printf "%s/%s" $registry $cnpgImg.repository | quote }}
+          tag: {{ printf "%s@%s" $cnpgImg.tag $cnpgImg.digest | quote }}
+
+  - name: fastapi-demo-postgres
+    namespace: {{ $ns | quote }}
+    chart: ./charts/cluster.tgz
+    needs:
+      - {{ printf "%s/cnpg-operator" $pg.operatorNamespace | quote }}
+    values:
+      # Keep fullnameOverride in sync with install.sh (cluster) and charts/backend/values.yaml (dbSecret.name).
+      - fullnameOverride: demo-pg
+        cluster:
+          annotations:
+            helm.sh/resource-policy: keep
+          instances: {{ $pg.instances | toJson }}
+          imageName: {{ printf "%s/%s:%s@%s" $registry $pgImg.repository $pgImg.tag $pgImg.digest | quote }}
+          enableSuperuserAccess: false
+          monitoring:
+            instrumentation:
+              logicalReplication: false
+          affinity:
+            podAntiAffinityType: {{ $pg.antiAffinityType | quote }}
+            topologyKey: kubernetes.io/hostname
+          storage:
+            size: {{ $pg.storageSize | quote }}
+            storageClass: {{ $pg.storageClass | toJson }}
+          initdb:
+            database: {{ $pg.database | quote }}
+            owner: {{ $pg.owner | quote }}
+          resources: {{ $pg.resources | toJson }}
+
+  - name: fastapi-demo-otel
+    namespace: {{ $ns | quote }}
+    chart: ./charts/otel.tgz
+    values:
+      - {{ index .Values "otel" | default dict | toJson }}
+      - image: {{ printf "%s/%s:%s@%s" $registry $otelImg.repository $otelImg.tag $otelImg.digest | quote }}

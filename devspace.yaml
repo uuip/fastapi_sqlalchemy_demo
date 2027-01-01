@@ -3,32 +3,43 @@ name: fastapi-demo
 
 vars:
   DEV_REGISTRY:
-    question: Development registry and project (e.g. harbor.example.local/dev)
-  DEV_DOCKER_HUB:
     source: env
-    default: docker.io
+    default: harbor.example.local/dev
+  AMD64_DOCKER_HOST:
+    source: env
+    default: ssh://root@amd64-node.example.local
 
 localRegistry:
   enabled: false
 
 images:
-  backend:
+  backend: &local_image
     image: ${DEV_REGISTRY}/fastapi-demo
     createPullSecret: false
     docker:
       useCli: true
       disableFallback: true
+  frontend:
+    <<: *local_image
+    image: ${DEV_REGISTRY}/fastapi-demo-frontend
+    dockerfile: ./frontend/Dockerfile
+    context: ./frontend
 
 deployments:
-  fastapi-demo:
+  fastapi-demo-backend:
     helm:
       chart:
-        name: ./deploy/chart
+        name: ./deploy/charts/backend
       values:
-        registry: ${DEV_DOCKER_HUB}
-        backendImage: ${runtime.images.backend.image}:${runtime.images.backend.tag}
-        replicaCount: 1
-      upgradeArgs: [ "--wait", "--timeout", "10m" ]
+        image: ${runtime.images.backend}
+      upgradeArgs: &helm_upgrade_args [ "--wait", "--timeout", "10m" ]
+  fastapi-demo-frontend:
+    helm:
+      chart:
+        name: ./deploy/charts/frontend
+      values:
+        image: ${runtime.images.frontend}
+      upgradeArgs: *helm_upgrade_args
 
 dev:
   backend:
@@ -38,45 +49,25 @@ dev:
       - port: "8000:8000"
     logs:
       enabled: true
+  frontend:
+    labelSelector:
+      app: frontend
+    ports:
+      - port: "8080:8080"
+    logs:
+      enabled: true
 
 profiles:
   - name: amd64
-    merge:
-      vars:
-        DOCKER_CONFIG:
-          source: env
-          default: ${DEVSPACE_USER_HOME}/.docker
-      hooks:
-        - events: [ "before:build" ]
-          command: mkdir -p "$DEVSPACE_TMPDIR/.kube"
-        - events: [ "before:build" ]
-          command: kubectl config view --context "$DEVSPACE_CONTEXT" --minify --flatten --raw > "$DEVSPACE_TMPDIR/.kube/config"
-      deployments:
-        fastapi-demo:
-          helm:
-            values:
-              backendNodeSelector:
-                kubernetes.io/arch: amd64
-      images:
-        backend:
-          docker: null
-          buildArgs:
-            BUILDKIT_SYNTAX: ${DEV_DOCKER_HUB}/docker/dockerfile:1
-          buildKit:
-            # Buildx persists KUBECONFIG paths. Keep Docker settings outside the temporary home.
-            command:
-              - env
-              - -u
-              - KUBECONFIG
-              - HOME=${DEVSPACE_TMPDIR}
-              - DOCKER_CONFIG=${DOCKER_CONFIG}
-              - docker
-              - buildx
-            inCluster:
-              name: fastapi-demo-${devspace.namespace}-buildkit
-              nodeSelector: kubernetes.io/arch=amd64
-              rootless: true
-              image: ${DEV_DOCKER_HUB}/moby/buildkit:buildx-stable-1-rootless
-            args:
-              - --platform=linux/amd64
-              - --output=type=image,registry.insecure=true
+    patches:
+      - op: add
+        path: deployments.*.helm.values.nodeSelector
+        value:
+          kubernetes.io/arch: amd64
+      - op: remove
+        path: images.*.docker
+      - op: add
+        path: images.*.buildKit
+        value:
+          command: [ docker, -H, "${AMD64_DOCKER_HOST}", buildx ]
+          args: [ --builder=default ]

@@ -1,0 +1,77 @@
+tools:
+  regctl:
+    version: v0.12.1
+    url: "https://github.com/regclient/regclient/releases/download/{ver}/regctl-{os}-{arch}"
+    sha256:
+      darwin-arm64: 99c705ee27a8efedda3563252348c220562343c46d994505bf8b1a44018620f9
+      darwin-amd64: 65baac3922477fd7c2d50bc67c1c983deec789c9da96e30d521b1ddaf52eb7f7
+      linux-arm64: b26f2e3dfee27037291766f2b43ad5f7d83f2799bc8829e35b3899ea91f4b3ad
+      linux-amd64: 8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6
+  helm:
+    version: v4.3.3
+    url: "https://get.helm.sh/helm-{ver}-{os}-{arch}.tar.gz"
+    member: "{os}-{arch}/helm"
+    sha256:
+      darwin-arm64: f9159afca8952e25e7fd4f9b74b07cb402b11a6c38c5366f930cfd2ef27f5462
+      darwin-amd64: 5507653dc84c6df03802241446486777b421737ea15cf16f5bc59db8b31244fe
+      linux-arm64: 4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637
+      linux-amd64: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+  helmfile:
+    version: v1.10.0
+    url: "https://github.com/helmfile/helmfile/releases/download/{ver}/helmfile_{ver_no_v}_{os}_{arch}.tar.gz"
+    member: "helmfile"
+    sha256:
+      darwin-arm64: 1e1642da7bd55a5980c3f07c77c7696cd265e8bec96725d0f12b613f74001057
+      darwin-amd64: 0b0725e19713dfc93ec25e5836b084b3521a7d0c8cde6153157e64efb1eb0a03
+      linux-arm64: f285ef38633312679edd3c6d9ece29ee67c3b8fb6d7a86dcc71d40e785aaaade
+      linux-amd64: e8fe9285ef030a569ac144d70a6c87611d32245fda64215e1da254b0736022df
+  yq:
+    version: v4.55.1
+    url: "https://github.com/mikefarah/yq/releases/download/{ver}/yq_{os}_{arch}"
+    sha256:
+      linux-arm64: 69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9
+      linux-amd64: 6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
+
+plugins:
+  helm-diff:
+    version: v3.15.16
+    url: "https://github.com/databus23/helm-diff/releases/download/{ver}/helm-diff-{os}-{arch}.tgz"
+    sha256:
+      linux-arm64: 2459d44b46d628e70de79cc3cbf70788f1e97aef6924398628f44452b1245e9b
+      linux-amd64: 41396f43a9cbd78831d72cd28f30e828a2d8f158d0c9c1acacfe1bafbaeb703f
+
+deps:
+  version: "0.2.0"
+  externalCharts:
+    - name: cloudnative-pg
+      repo: https://cloudnative-pg.github.io/charts
+      version: "0.30.0"
+      sha256: 993da831f6ef8dd38b8d22da88a4c21fc4d5a520c02a1ceee4cde4f593e77c3c
+    - name: cluster
+      repo: https://cloudnative-pg.github.io/charts
+      version: "0.9.0"
+      sha256: 95b23ee4b7e2b24d7aec03a9b6a7b751ce42c7447f1299a34460764a43a8f030
+  localCharts: [otel]
+  images:
+    cnpg:
+      registry: ghcr.io
+      repository: cloudnative-pg/cloudnative-pg
+      tag: "1.31.0"
+      amd64: sha256:4bdeaa816d16a2f762505ed08420ce4d91c63cf1f8713c487661d7be58c757b6
+      arm64: sha256:483c599484a450ea8a57e61e22caca90e9beff603c5d944c15c3358192b57e60
+    postgresql:
+      registry: ghcr.io
+      repository: cloudnative-pg/postgresql
+      tag: "18.7-standard-trixie"
+      amd64: sha256:57476055e2bfd836c8584e7546228c59024e4187695aead1fb0d2d0f08959660
+      arm64: sha256:2256bfee73364fbb7b1509b45c59e56119c88d4b0bfea84e8aa7ba5f098da518
+    otel:
+      registry: docker.io
+      repository: otel/opentelemetry-collector-contrib
+      tag: "0.167.0"
+      amd64: sha256:cdae41ea60d3fda9039c190dfa63a520258087b16cfaef4aae5e4777ba739a5f
+      arm64: sha256:75321e1db056a04dcd01d966d1c9bfb617bf54fe61e22c006eca3bebc022b00e
+
+app:
+  version: "0.2.0"
+  localCharts: [backend, frontend]

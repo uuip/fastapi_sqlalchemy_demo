@@ -6,8 +6,8 @@ from app.config import settings
 from app.db_config import database_connect_args
 
 engine = create_async_engine(
-    settings.db_url,
-    connect_args=database_connect_args(settings.db_url),
+    settings.async_db_url,
+    connect_args=database_connect_args(settings.async_db_url),
     pool_size=settings.pool_size,
     max_overflow=settings.max_overflow,
     pool_timeout=5,

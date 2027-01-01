@@ -103,6 +103,30 @@ def test_pretty_data_formats_structures_and_leaves_text_untouched():
     assert pretty_data("plain string message") == "plain string message"
 
 
+def test_pretty_data_keeps_long_strings_unbroken_for_console_redaction():
+    payload = {
+        "item": {
+            "name": "password=BodyInlineSecret444 authorization=Bearer BodyBearer555",
+            "note": 'password: "a long secret phrase with spaces"',
+            "avatar": "data:image/png;base64, " + "A" * 100,
+        },
+        "item2": 1,
+    }
+    formatted = pretty_data(payload)
+    assert "authorization=Bearer BodyBearer555" in formatted
+    assert "\n" in formatted
+
+    record = logging.LogRecord("app.core.logging", logging.INFO, __file__, 1, "POST /body: %s", (formatted,), None)
+    rendered = TZFormatter("%(message)s").format(_console_record(record))
+    assert "BodyInlineSecret444" not in rendered
+    assert "BodyBearer555" not in rendered
+    assert "a long secret phrase with spaces" not in rendered
+    assert "A" * 20 not in rendered
+    assert "'name': 'password=... authorization=...'" in rendered
+    assert "'note': 'password: \"...\"'" in rendered
+    assert "'avatar': 'data:image/png;base64,AAAAA...'" in rendered
+
+
 def _run_logging_example(script: str, level: str | None) -> str:
     env = os.environ | {
         "TZ": "UTC",

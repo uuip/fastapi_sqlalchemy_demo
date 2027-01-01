@@ -1,0 +1,14 @@
+image: ""
+replicaCount: 2
+backendUpstream: http://backend:80
+service:
+  type: NodePort
+  nodePort: 30080
+nodeSelector: {}
+resources:
+  requests:
+    cpu: "50m"
+    memory: "64Mi"
+  limits:
+    cpu: "500m"
+    memory: "256Mi"

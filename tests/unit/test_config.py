@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.db_config import database_connect_args
+from app.db_config import DatabaseSettings, database_connect_args
 
 
 @pytest.mark.parametrize(
@@ -39,6 +39,25 @@ def test_database_connect_args_sets_shanghai_timezone_for_postgresql():
     args = database_connect_args("postgresql+psycopg://u:p@localhost/db?options=-c%20search_path%3Dteam")
     assert args == {"options": "-c search_path=team -c timezone=Asia/Shanghai"}
     assert database_connect_args("sqlite:///./test.db") == {}
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "postgresql://demo:p%40ss@demo-pg-rw:5432/demo?sslmode=require",
+            "postgresql+psycopg://demo:p%40ss@demo-pg-rw:5432/demo?sslmode=require",
+        ),
+        ("postgres://demo:pass@localhost/db", "postgresql+psycopg://demo:pass@localhost/db"),
+        ("postgresql+psycopg://demo:pass@localhost/db", "postgresql+psycopg://demo:pass@localhost/db"),
+        ("sqlite+aiosqlite:///./test.db", "sqlite+aiosqlite:///./test.db"),
+    ],
+)
+def test_async_db_url_adds_psycopg_driver_for_bare_postgresql_urls(raw, expected):
+    settings = DatabaseSettings(db_url=raw, _env_file=None)
+    assert "async_db_url" in DatabaseSettings.model_computed_fields
+    assert settings.async_db_url == expected
+    assert settings.model_dump()["async_db_url"] == expected
 
 
 @pytest.mark.parametrize("key", ["", "x" * 31, "密" * 10])

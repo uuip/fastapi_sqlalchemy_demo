@@ -5,8 +5,8 @@ import os
 import re
 from copy import copy
 from datetime import datetime
-from pprint import pformat
-from typing import Any
+from pprint import PrettyPrinter
+from typing import Any, ClassVar
 from urllib.parse import unquote_plus
 
 from fastapi import Request
@@ -152,8 +152,21 @@ def redact_data(data: Any) -> Any:
     return data
 
 
+class _NoWrapStrPrinter(PrettyPrinter):
+    """Pretty-print containers without splitting string or bytes literals across lines."""
+
+    _dispatch: ClassVar[dict[Any, Any]] = {
+        key: fn
+        for key, fn in PrettyPrinter._dispatch.items()
+        if key not in {str.__repr__, bytes.__repr__, bytearray.__repr__}
+    }
+
+
+_PRETTY_PRINTER = _NoWrapStrPrinter(indent=2, sort_dicts=False)
+
+
 def pretty_data(data: Any) -> str:
-    return data if isinstance(data, str) else pformat(data, indent=2, sort_dicts=False)
+    return data if isinstance(data, str) else _PRETTY_PRINTER.pformat(data)
 
 
 def _query_params_dict(request: Request) -> dict[str, str | list[str]]:

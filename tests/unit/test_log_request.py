@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, Form, Request, UploadFile
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
 
-from app.core.logging import log_request
+from app.core.logging import LogContentFilter, log_request
 
 
 class Payload(BaseModel):
@@ -289,3 +289,31 @@ async def test_log_request_omits_oversized_json_body(client, request_logs):
     assert response.json() == {"name": large_name}
     assert len(request_logs.messages) == 1
     assert request_logs.messages[0].endswith("bytes, omitted)")
+
+
+async def test_log_request_nested_long_string_is_redacted_by_console_filter(request_logs):
+    app = FastAPI()
+
+    @app.post("/nested", dependencies=[Depends(log_request)])
+    async def nested(payload: dict):
+        return payload
+
+    body = {
+        "item": {
+            "name": "password=BodyInlineSecret444 authorization=Bearer BodyBearer555",
+            "description": "x",
+        },
+        "item2": 1,
+    }
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/nested", json=body)
+
+    assert response.status_code == 200
+    assert response.json() == body
+    assert len(request_logs.records) == 1
+    filtered = LogContentFilter().filter(request_logs.records[0])
+    assert isinstance(filtered, logging.LogRecord)
+    rendered = filtered.getMessage()
+    assert "BodyInlineSecret444" not in rendered
+    assert "BodyBearer555" not in rendered
+    assert "'name': 'password=... authorization=...'" in rendered

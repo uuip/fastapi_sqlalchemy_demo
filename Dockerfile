@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM docker.m.daocloud.io/python:3.14-slim AS builder
+FROM python:3.15-slim AS builder
 
 ARG TARGETARCH
 
@@ -10,13 +10,13 @@ ENV UV_LINK_MODE=copy \
 
 WORKDIR /build
 
-RUN --mount=from=ghcr.m.daocloud.io/astral-sh/uv:0.12.5,source=/uv,target=/bin/uv \
-    --mount=type=cache,id=uv-cache-py314-${TARGETARCH},target=/root/.cache/uv \
+RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
+    --mount=type=cache,id=uv-cache-py315-${TARGETARCH},target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=/build/uv.lock \
     --mount=type=bind,source=pyproject.toml,target=/build/pyproject.toml \
     uv sync --locked --no-install-project --no-default-groups --group otel
 
-FROM docker.m.daocloud.io/python:3.14-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \

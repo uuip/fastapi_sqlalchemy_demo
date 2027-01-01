@@ -1,12 +1,66 @@
+# 必填：目标私有镜像仓库地址与项目路径（不含协议头与末尾斜杠）
 registry: harbor.example.local/demo
 
-# Uncomment only the settings that differ from the release defaults.
-# replicaCount: 6
-# existingSecret: backend-secret
-# service:
-#   nodePort: 30081
-# env:
-#   POOL_SIZE: "20"
-#   LOG_LEVEL: "INFO"
+# 以下为可选配置及其默认值，按需取消注释后修改。
+
+# namespace: honey
+
+# postgresql:
+#   operatorNamespace: cnpg-system
+#   instances: 3
+#   antiAffinityType: required
+#   storageSize: 10Gi
+#   storageClass: ""
+#   database: demo
+#   owner: demo
+#   resources: {}
+
 # otel:
-#   storageSize: 4Gi
+#   storageClass: ""
+#   resources:
+#     requests:
+#       cpu: "100m"
+#       memory: "128Mi"
+#     limits:
+#       cpu: "500m"
+#       memory: "512Mi"
+
+# backend:
+#   replicaCount: 4
+#   existingSecret: backend-secret
+#   dbSecret:
+#     name: demo-pg-app
+#     key: uri
+#   otelEndpoint: http://otel-collector:4318
+#   service:
+#     type: ClusterIP
+#   env: {}
+#     # POOL_SIZE: "10"
+#     # MAX_OVERFLOW: "5"
+#     # LOG_LEVEL: "INFO"
+#     # CORS_ORIGINS: '["*"]'
+#     # JWT_EXPIRE_DAYS: "30"
+#     # OPENAPI_URL: "/openapi.json"
+#   nodeSelector: {}
+#   resources:
+#     requests:
+#       cpu: "250m"
+#       memory: "512Mi"
+#     limits:
+#       cpu: "1000m"
+#       memory: "2Gi"
+
+# frontend:
+#   replicaCount: 2
+#   backendUpstream: http://backend:80
+#   service:
+#     type: NodePort
+#     nodePort: 30080
+#   nodeSelector: {}
+#   resources:
+#     requests:
+#       cpu: "50m"
+#       memory: "64Mi"
+#     limits:
+#       cpu: "500m"
+#       memory: "256Mi"

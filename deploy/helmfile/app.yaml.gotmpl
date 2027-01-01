@@ -1,0 +1,30 @@
+values:
+  - release.yaml
+---
+{{- $registry := .Values.registry }}
+{{- $ns := .Values.namespace }}
+{{- $images := .Values.release.images }}
+{{- $beImg := $images.backend }}
+{{- $feImg := $images.frontend }}
+
+helmDefaults:
+  createNamespace: false
+  wait: true
+  timeout: 600
+
+releases:
+  - name: fastapi-demo-backend
+    namespace: {{ $ns | quote }}
+    chart: ./charts/backend.tgz
+    values:
+      - {{ index .Values "backend" | default dict | toJson }}
+      - image: {{ printf "%s/%s:%s@%s" $registry $beImg.repository $beImg.tag $beImg.digest | quote }}
+
+  - name: fastapi-demo-frontend
+    namespace: {{ $ns | quote }}
+    chart: ./charts/frontend.tgz
+    needs:
+      - {{ printf "%s/fastapi-demo-backend" $ns | quote }}
+    values:
+      - {{ index .Values "frontend" | default dict | toJson }}
+      - image: {{ printf "%s/%s:%s@%s" $registry $feImg.repository $feImg.tag $feImg.digest | quote }}

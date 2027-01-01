@@ -1,8 +1,0 @@
-registry: ""
-replicaCount: 4
-existingSecret: backend-secret
-service:
-  nodePort: 30080
-env: {}
-otel:
-  storageSize: 2Gi

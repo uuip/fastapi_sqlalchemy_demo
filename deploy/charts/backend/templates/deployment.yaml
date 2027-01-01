@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: backend
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ .Release.Namespace | quote }}
   labels:
     app: backend
 spec:
@@ -15,24 +15,32 @@ spec:
       labels:
         app: backend
     spec:
-      {{- with .Values.backendNodeSelector }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
         - name: backend
-          image: {{ include "fastapi-demo.image" . | quote }}
+          image: {{ required "image is required" .Values.image | quote }}
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           command: ["opentelemetry-instrument", "uvicorn", "app.main:app"]
           args:
             - "--host"
             - "0.0.0.0"
             - "--port"
             - "8000"
-            - "--workers"
-            - "1"
           ports:
-            - containerPort: 8000 # Same port as uvicorn --port 8000
+            - containerPort: 8000
           readinessProbe:
             httpGet:
               path: /health
@@ -44,8 +52,8 @@ spec:
             - name: DB_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.existingSecret | quote }}
-                  key: DB_URL
+                  name: {{ .Values.dbSecret.name | quote }}
+                  key: {{ .Values.dbSecret.key | quote }}
             - name: SECRET_KEY
               valueFrom:
                 secretKeyRef:
@@ -55,27 +63,19 @@ spec:
             - name: {{ $name | quote }}
               value: {{ $value | quote }}
             {{- end }}
-
-            # OpenTelemetry service name and target URL. Keep these defaults for the included setup.
             - name: OTEL_SERVICE_NAME
               value: fastapi-sqlalchemy-demo
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
-              value: http://otel-collector:4318
-
-            # OpenTelemetry export options. No need to change for a normal deploy.
+              value: {{ .Values.otelEndpoint | quote }}
             - name: OTEL_EXPORTER_OTLP_PROTOCOL
               value: http/protobuf
             - name: OTEL_SEMCONV_STABILITY_OPT_IN
               value: database
-            # Send counts per time window instead of running totals.
             - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
               value: delta
             - name: OTEL_PYTHON_LOG_HANDLER_LEVEL
               value: error
-          resources: # CPU and memory limits: requests for scheduling, limits for max use
-            requests:
-              cpu: "250m" # 0.25 CPU core
-              memory: "512Mi"
-            limits:
-              cpu: "1000m"
-              memory: "2Gi"
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}

@@ -2,6 +2,7 @@
 __pypackages__/
 ._*
 .cache
+deploy/tools/
 .coverage
 .coverage.*
 .dmypy.json

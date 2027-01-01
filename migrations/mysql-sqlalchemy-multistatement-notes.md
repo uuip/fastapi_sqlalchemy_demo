@@ -1,6 +1,14 @@
-# Alembic 执行 MySQL 多语句 SQL 的注意事项
+# Alembic 执行 MySQL 多语句 SQL 注意事项
 
-MySQL 开启 `CLIENT.MULTI_STATEMENTS` 后，单次 `cursor.execute()` 可以发送多条 SQL。但在 Alembic 迁移脚本中，不要用 `op.execute()` 执行分号拼接的多语句 SQL：
+> 本项目默认使用 PostgreSQL。本笔记仅作 MySQL + PyMySQL 场景下的避坑参考。
+
+---
+
+## 问题现象
+
+MySQL 开启 `CLIENT.MULTI_STATEMENTS` 后，单次 `cursor.execute()` 支持分号拼接的多条 SQL。
+
+但在 Alembic 迁移脚本中，**不要用 `op.execute()` 执行多语句 SQL**：
 
 ```python
 op.execute("""
@@ -9,25 +17,44 @@ BROKEN SQL;
 """)
 ```
 
-**原因**：MySQL 配合 PyMySQL 执行多语句会返回多个结果集，而 `op.execute()` 底层不会遍历后续结果集。因此后续语句报错时不会在当前 `op.execute()` 立即抛出，可能延迟到连接清理或下次复用时才暴露。
+**原因**：
 
-**推荐做法**：拆成单条依次执行：
+- MySQL + PyMySQL 执行多语句会返回多个结果集。
+- `op.execute()` 底层不会遍历后续结果集。
+- 后续语句出错时不会立刻抛出，往往延迟到连接关闭或下次复用时才暴露。
+
+---
+
+## 正确写法
+
+### 1. 拆成单条执行（推荐）
 
 ```python
 for stmt in stmts:
     op.execute(stmt)
 ```
 
-若必须一次执行多条语句，改用原生 PyMySQL 游标并放在 `with` 块中：
+### 2. 必须单次发送多语句时，用原生游标
 
 ```python
 with op.get_bind().connection.cursor() as cursor:
     cursor.execute(sql)
 ```
 
-退出 `with` 块时，PyMySQL 游标的 `close()` 会排空剩余结果集，从而在清理阶段及时抛出后续语句的错误。
+退出 `with` 块时，PyMySQL 游标的 `close()` 会排空剩余结果集，及时抛出后续语句错误。
 
-使用 ORM `Session` 时，`session.flush()` 发出的只是单语句或批量执行（`executemany` / batching），并非分号拼接的多语句 SQL：
+---
+
+## 与 ORM `flush()` 及 PostgreSQL 的区别
+
+| 场景 | 是否走分号多语句 | 报错是否立即抛出 | 说明 |
+|---|---|---|---|
+| MySQL + `op.execute("A; B;")` | 是 | 否（延迟暴露） | 不遍历后续结果集，禁止这样写 |
+| MySQL + 原生游标 `with cursor` | 是 | 是（退出 `with` 时） | `close()` 会排空剩余结果集 |
+| MySQL + ORM `session.flush()` | 否 | 是 | 走单语句或 `executemany`，与多语句无关 |
+| PostgreSQL + `psycopg` | 是 | 是 | `psycopg` 在 `execute()` 内处理完整个流程 |
+
+ORM 示例（仅触发发送 SQL 以拿自增主键、提前暴露约束错误）：
 
 ```python
 SessionMaker = sessionmaker(bind=op.get_bind())
@@ -36,7 +63,3 @@ with SessionMaker() as session:
     session.add(obj)
     session.flush()
 ```
-
-这类迁移能正常报错，并非 `flush()` 有额外的结果集清理逻辑，而是它本身不走分号拼接的多语句。`flush()` 的作用只是触发 ORM 发送 SQL，以便获取自增主键并提前暴露约束错误。
-
-PostgreSQL 配合 `psycopg` 不受此影响：`psycopg` 会在 `execute()` 内部处理完整个多语句流程，后续语句的错误会立即抛出。

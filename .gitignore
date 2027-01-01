@@ -10,7 +10,11 @@ __pycache__/
 # 本地配置、密钥与日志
 .env
 .devspace/
+.cache/
+deploy/tools/*
+!deploy/tools/download.py
 dist/
+frontend/dist/
 *.log
 
 # 系统与编辑器
